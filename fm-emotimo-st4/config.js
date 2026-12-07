@@ -87,6 +87,18 @@ module.exports = {
 				step: 500,
 			},
 
+			{
+				type: 'dropdown',
+				id: 'm3PositionIncreaseDirection',
+				label: 'Slide (M3): Position Increases When Moving',
+				width: 6,
+				default: 'right',
+				choices: [
+					{ id: 'right', label: 'Right (normal coordinates)' },
+					{ id: 'left', label: 'Left (reversed coordinates)' },
+				],
+			},
+
 			// ########################
 			// ## Custom motor Names ##
 			// ########################

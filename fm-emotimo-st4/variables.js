@@ -6,6 +6,7 @@ const variableList = [
 	{ name: 'FocusPosition', variableId: 'FPos' },
 	{ name: 'IrisPosition', variableId: 'IPos' },
 	{ name: 'ZoomPosition', variableId: 'ZPos' },
+	{ name: 'RollPosition', variableId: 'RPos' },
 	{ name: 'RSFocusPosition', variableId: 'RSFocusPos' },
 	{ name: 'PanIncrement', variableId: 'PStep' },
 	{ name: 'TiltIncrement', variableId: 'TStep' },

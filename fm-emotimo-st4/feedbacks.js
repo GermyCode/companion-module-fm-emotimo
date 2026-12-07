@@ -49,11 +49,8 @@ module.exports = async function (self) {
 				color: combineRgb(0, 0, 0),
 			},
 			options: [],
-			callback: (feedback) => {
-				if (self.getVariableValue('IsMoving')) {
-					return true;
-				}
-				return false;
+			callback: () => {
+				return self.isMoving === true;
 			},
 		},
 		SetPreset: {
@@ -94,7 +91,7 @@ module.exports = async function (self) {
 					// preset = Number(s)
 					preset = Number(feedback.options.id)
 					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
-						self.log('warn', `Feedback SetPreset: Preset must be 0-127; got ${s}`)
+						self.log('warn', `Feedback SetPreset: Preset must be 0-127; got ${feedback.options.id}`)
 						return;
 					}
 				} else {
@@ -139,22 +136,27 @@ module.exports = async function (self) {
 				},
 			],
 			callback: async (feedback) => {
-				let preset;
-				if (feedback.options.settype === 'id') { // Not Smart type
-					// const s = (await self.parseVariablesInString(feedback.options.id)).trim()
-					// preset = Number(s)
-					preset = Number(feedback.options.id)
-					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
-						self.log('warn', `Feedback CurrentPreset: Preset must be 0-127; got ${s}`)
-						return;
-					}
-				} else {
-					preset = self.getVariableValue('CurrentPstSet')
+				const rawPreset = feedback.options.settype === 'id'
+					? await self.parseVariablesInString(
+						String(feedback.options.id ?? '')
+					)
+					: self.getVariableValue('CurrentPstSet');
+
+				const preset = Number(rawPreset);
+				const lastRecalled = Number(
+					self.getVariableValue('LastPstID')
+				);
+
+				if (
+					!Number.isInteger(preset) ||
+					preset < 0 ||
+					preset > 127 ||
+					lastRecalled < 0
+				) {
+					return false;
 				}
-				if (preset === self.getVariableValue('LastPstID')) {
-					return true;
-				}
-				return false;
+
+				return preset === lastRecalled;
 			},
 		},
 		SetLoop: {
@@ -189,31 +191,39 @@ module.exports = async function (self) {
 				},
 			],
 			callback: async (feedback) => {
-				let preset;
-				if (feedback.options.settype === 'id') { // Not Smart type
-					// const s = (await self.parseVariablesInString(feedback.options.id)).trim()
-					// preset = Number(s)
-					preset = Number(feedback.options.id)
-					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
-						self.log('warn', `Feedback SetLoop: Loop must be 0-7; got ${s}`)
-						return;
-					}
-				} else {
-					preset = self.getVariableValue('CurrentPstSet')
-				}
-				let setlps = []
-				try { // convert the "[]" to []
-					setlps = JSON.parse(this.getVariableValue('SetLps')) || []
-				} catch (e) {
-					setlps = []
+				const rawId = feedback.options.settype === 'id'
+					? await self.parseVariablesInString(
+						String(feedback.options.id ?? '')
+					)
+					: self.getVariableValue('CurrentLpSet');
+
+				const loopId = Number(rawId);
+
+				if (
+					!Number.isInteger(loopId) ||
+					loopId < 0 ||
+					loopId > 7
+				) {
+					self.log(
+						'warn',
+						`Feedback SetLoop: Loop must be 0-7; got ${rawId}`
+					);
+
+					return false;
 				}
 
-				// self.log('warn', 'setlps', setlps)
+				let loops;
 
-				if (setlps.includes(String(preset))) {
-					return true
+				try {
+					loops = JSON.parse(
+						self.getVariableValue('SetLps') ?? '[]'
+					);
+				} catch (err) {
+					return false;
 				}
-				return false
+
+				return Array.isArray(loops) &&
+					loops.some(id => Number(id) === loopId);
 			},
 		},
 		LoopStatus: {
@@ -272,7 +282,7 @@ module.exports = async function (self) {
 					// preset = Number(s)
 					preset = Number(feedback.options.id)
 					if (!Number.isFinite(preset) || preset < 0 || preset > 7) {
-						self.log('warn', `Feedback CurrentLooping: Preset must be -1 -> 7; got ${s}`)
+						self.log('warn', `Feedback CurrentLooping: Loop must be 0-7; got ${feedback.options.id}`)
 						return;
 					}
 				} else {
@@ -282,6 +292,45 @@ module.exports = async function (self) {
 					return true;
 				}
 				return false;
+			},
+		},
+		SlidePhysicalStopStatus: {
+			name: 'Slide Physical End Stop Status',
+			type: 'boolean',
+			label: 'Slide Physical End Stop Status',
+			defaultStyle: {
+				bgcolor: combineRgb(0, 127, 0),
+				color: combineRgb(0, 0, 0),
+			},
+			options: [
+				{
+					type: 'dropdown',
+					id: 'side',
+					label: 'Physical Side',
+					default: 'left',
+					choices: [
+						{ id: 'left', label: 'Left' },
+						{ id: 'right', label: 'Right' },
+					],
+				},
+			],
+			callback: (feedback) => {
+				const side = feedback.options.side;
+
+				if (side !== 'left' && side !== 'right') {
+					return false;
+				}
+
+				const increasesToward =
+					self.config?.m3PositionIncreaseDirection === 'left'
+						? 'left'
+						: 'right';
+
+				const stop = side === increasesToward ? 'B' : 'A';
+
+				return Number(
+					self.getVariableValue(`M3Stop${stop}`)
+				) === 1;
 			},
 		},
 		StopAStatus: {
@@ -481,13 +530,19 @@ module.exports = async function (self) {
 				},
 			],
 			callback: (feedback) => {
-				var prof = MOTOR_PROFILES.find(m => m.id === feedback.options.id_prof).label
-				if (self.getVariableValue('CurrentMtrProf') === prof) var state = 1;
-				if(state === 1) {
-					return true
-				} else {
-					return false
+				const profile = MOTOR_PROFILES.find(
+					item => Number(item.id) === Number(feedback.options.id_prof)
+				);
+
+				if (!profile) {
+					return false;
 				}
+
+				const currentProfile = String(
+					self.getVariableValue('CurrentMtrProf') ?? ''
+				).trim();
+
+				return currentProfile === profile.label;
 			},
 		},
 		// CurrentAxisSpeed: {

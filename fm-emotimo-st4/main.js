@@ -42,6 +42,8 @@ class eMotimoModuleInstance extends InstanceBase {
 		this._startupTimer = null;
 
 		this.motorVelocityModes = new Map();
+		this.jogStopTimers = new Map();
+		this.isMoving = false;
 		this.motionGeneration = 0;
 
 		this.keepAliveInterval = null;
@@ -51,6 +53,9 @@ class eMotimoModuleInstance extends InstanceBase {
 		this.responseBuffer = '';
 		this.responseFlushTimer = null;
 		this.responseIdleMs = 250;
+		this.responseWatchdogInterval = null;
+		this.lastTCPReceiveAt = 0;
+		this.responseTimeoutMs = 30000;
 		this.sendDelayMs = 100;
 		this.recentList = [''];
 		this.keepRecentAmmount = 5 // 0-4 = 5 Total
@@ -263,6 +268,30 @@ class eMotimoModuleInstance extends InstanceBase {
 				return false;
 			}
 
+			// Update motor profile feedback when G102 is sent
+			const profileMatch = str.trim().match(/^G102\s+P(\d+)$/i);
+
+			if (profileMatch) {
+				const profileId = Number(profileMatch[1]);
+
+				const profile = MOTOR_PROFILES.find(
+					item => Number(item.id) === profileId
+				);
+
+				if (profile) {
+					this.setVariableValues({
+						CurrentMtrProf: profile.label
+					});
+
+					this.checkFeedbacks('MotorProfileSatus');
+
+					this.log(
+						'debug',
+						`Selected motor profile: ${profile.label}`
+					);
+				}
+			}
+
 			// Track successfully submitted velocity commands
 			const match = str.trim().match(
 				/^(G30[01])\s+M(\d+)\s+V(-?\d+(?:\.\d+)?)$/i
@@ -277,6 +306,14 @@ class eMotimoModuleInstance extends InstanceBase {
 					this.motorVelocityModes.delete(motorId);
 				} else {
 					this.motorVelocityModes.set(motorId, mode);
+
+					this.isMoving = true;
+
+					this.setVariableValues({
+						IsMoving: true,
+					});
+
+					this.checkFeedbacks('MovingStatus');
 				}
 			} else if (str.trim().toUpperCase() === 'G911') {
 				this.motorVelocityModes.clear();
@@ -290,6 +327,8 @@ class eMotimoModuleInstance extends InstanceBase {
 	};
 
 	stopAllMotors() {
+		this._clearJogStopTimers();
+
 		// Invalidate any delayed movement actions
 		this.motionGeneration++;
 
@@ -313,6 +352,14 @@ class eMotimoModuleInstance extends InstanceBase {
 		}
 
 		return sent;
+	}
+
+	_clearJogStopTimers() {
+		for (const timer of this.jogStopTimers.values()) {
+			clearTimeout(timer);
+		}
+
+		this.jogStopTimers.clear();
 	}
 
 	stopMotorJog(motorId) {
@@ -343,18 +390,51 @@ class eMotimoModuleInstance extends InstanceBase {
 			return false;
 		}
 
-		// Use the velocity mode last sent to this motor
-		const mode = this.motorVelocityModes.get(id);
+		// Cancel any previous retry for this motor
+		const previousTimer = this.jogStopTimers.get(id);
 
-		if (mode) {
-			return this._sendNow(`${mode} M${id} V0`);
+		if (previousTimer) {
+			clearTimeout(previousTimer);
 		}
 
-		// Unknown mode: issue both documented zero-velocity forms
-		const stop300 = this._sendNow(`G300 M${id} V0`);
-		const stop301 = this._sendNow(`G301 M${id} V0`);
+		this.jogStopTimers.delete(id);
 
-		return stop300 && stop301;
+		// Stop using the motor's last velocity mode first
+		const mode = this.motorVelocityModes.get(id) === 'G300'
+			? 'G300'
+			: 'G301';
+
+		const otherMode = mode === 'G300' ? 'G301' : 'G300';
+		const socket = this.socket;
+
+		// Send the first stop immediately
+		const sent = this._sendNow(`${mode} M${id} V0`);
+
+		if (!sent) return false;
+
+		// Follow up with the other zero-velocity command
+		const timer = setTimeout(() => {
+			this.jogStopTimers.delete(id);
+
+			if (
+				this._destroyed ||
+				this.socket !== socket ||
+				!socket.isConnected
+			) {
+				return;
+			}
+
+			// Don't interrupt a new jog that started after STOP
+			if (this.motorVelocityModes.has(id)) {
+				return;
+			}
+
+			this._sendNow(`${otherMode} M${id} V0`);
+		}, 150);
+
+		this.jogStopTimers.set(id, timer);
+
+		return true;
 	}
 
 	stopLoop() {
@@ -391,6 +471,9 @@ class eMotimoModuleInstance extends InstanceBase {
 
 			// Begin each TCP session with a clean command state
 			this._resetTransportState();
+
+			// Start measuring response silence from this connection
+			this.lastTCPReceiveAt = Date.now();
 
 			// Keep the controller's API session alive
 			this._sendNow('G999');
@@ -436,6 +519,11 @@ class eMotimoModuleInstance extends InstanceBase {
 		*/
 		socket.on('data', (data) => {
 			if (this._destroyed || this.socket !== socket) return;
+
+			// Any incoming data confirms the TCP session is receiving
+			if (data.length > 0) {
+				this.lastTCPReceiveAt = Date.now();
+			}
 
 			if (this.config.saveresponse) {
 				let dataResponse = data
@@ -497,6 +585,53 @@ class eMotimoModuleInstance extends InstanceBase {
 		}
 
 		this.log('debug', 'Keepalive and position polling initialized');
+
+		this._startResponseWatchdog(socket);
+	}
+
+	_startResponseWatchdog(socket) {
+		if (this.responseWatchdogInterval) {
+			clearInterval(this.responseWatchdogInterval);
+			this.responseWatchdogInterval = null;
+		}
+
+		this.responseWatchdogInterval = setInterval(() => {
+			// Only monitor the current, supposedly connected socket
+			if (
+				this._destroyed ||
+				this.socket !== socket ||
+				!socket.isConnected ||
+				!this.lastTCPReceiveAt
+			) {
+				return;
+			}
+
+			const silenceMs = Date.now() - this.lastTCPReceiveAt;
+
+			if (silenceMs < this.responseTimeoutMs) {
+				return;
+			}
+
+			this.log(
+				'warn',
+				`No eMotimo response for ${Math.round(silenceMs / 1000)}s; rebuilding TCP connection`
+			);
+
+			// The old socket may still report connected,
+			// but the controller has stopped answering.
+			this.updateStatus(
+				InstanceStatus.ConnectionFailure,
+				'No response from eMotimo'
+			);
+
+			// Dispose of the stale socket, timers, and queued commands
+			this._cleanupSocket();
+
+			// Create a new TCPHelper with its own reconnect handling
+			if (!this._destroyed && this.config.host) {
+				this.init_tcp();
+			}
+		}, 5000);
 	}
 
 	_scheduleStartupFetch(socket) {
@@ -538,6 +673,33 @@ class eMotimoModuleInstance extends InstanceBase {
 
 		// Append new data to whatever was left from before
 		this.responseBuffer += chunk.toString('latin1');
+
+		// Studio's G999 response has no newline terminator.
+		// Treat "Connection Alive" as its own complete message,
+		// even when immediately followed by another API response.
+		// Some Studio responses arrive back-to-back without CR/LF.
+		// Recognize known response headers as message boundaries.
+		const responseStarts =
+			/(?=Connection Alive|Positions:|Velocity Move:|Preset \d+:|Motor performance set for |(?:Pan|Tilt|M3|M4|Focus|Iris|Zoom|Roll|RSRoll|RSFocus) Stop[AB]:|Preset Set|Entering Loop|Exiting Loop|Loop Not Configured|Stop All Initiated|Reset Stops|Motor Profile Set|Recalling Preset \d+|Com'd Not Recognized|Loop \d+ Set)/g;
+
+		this.responseBuffer = this.responseBuffer.replace(
+			responseStarts,
+			(_match, index, text) => {
+				// Don't insert a separator at the very beginning
+				// or immediately after an existing line ending.
+				if (index === 0 || /[\r\n]/.test(text[index - 1])) {
+					return '';
+				}
+
+				return '\n';
+			}
+		);
+
+		// Keepalive acknowledgments are complete without a terminator.
+		this.responseBuffer = this.responseBuffer.replaceAll(
+			'Connection Alive',
+			'Connection Alive\n'
+		);
 
 		// Extract complete CR, LF, or CRLF-terminated lines
 		const lines = this.responseBuffer.split(/\r\n|\r|\n/);
@@ -585,11 +747,18 @@ class eMotimoModuleInstance extends InstanceBase {
 		// Ignore empty lines
 		if (!response) return;
 
+		// G999 acknowledgment: the connection is responding.
+		// No additional variable parsing is needed.
+		if (response === 'Connection Alive') {
+			this.log('debug', 'eMotimo keepalive acknowledged');
+			return;
+		}
+
 		this.log('debug', `Response: ${response}`);
 
 		// ST4/ST4.3 can return G500 without "Positions:"
 		const status = response.match(
-			/^([01]{4})\s+(-?\d+(?:\s*,\s*-?\d+){6})$/
+			/^([01]{4})\s+(-?\d+(?:\s*,\s*-?\d+){6,8})$/
 		);
 
 		const normalized = status
@@ -646,6 +815,14 @@ class eMotimoModuleInstance extends InstanceBase {
 			clearInterval(this.keepAliveInterval);
 			this.keepAliveInterval = null;
 		}
+
+		// Stop TCP response watchdog
+		if (this.responseWatchdogInterval) {
+			clearInterval(this.responseWatchdogInterval);
+			this.responseWatchdogInterval = null;
+		}
+
+		this.lastTCPReceiveAt = 0;
 
 		// Stop position polling
 		if (this.positionPollInterval) {
@@ -723,13 +900,16 @@ class eMotimoModuleInstance extends InstanceBase {
 					return;
 				}
 				// this.log('debug', "Position Update:" + data[0] + ":" + data[1]); //Data[0] has movement flags led by a space data[1] is Pan Position
-				if (parseInt(data[0]) !== 0 || this.getVariableValue('LpActive') !== -1) {
-					this.setVariableValues({ IsMoving: true });
-					this.checkFeedbacks('MovingStatus');
-				} else {
-					this.setVariableValues({ IsMoving: false });
-					this.checkFeedbacks('MovingStatus');
-				}
+				const motorMoving = data[0].includes('1');
+				const loopActive = Number(this.getVariableValue('LpActive')) >= 0;
+
+				this.isMoving = motorMoving || loopActive;
+
+				this.setVariableValues({
+					IsMoving: this.isMoving,
+				});
+
+				this.checkFeedbacks('MovingStatus');
 				this.setVariableValues({ PPos: Number(data[1])});
 				this.setVariableValues({ TPos: Number(data[2])});
 				this.setVariableValues({ M3Pos: Number(data[3])});
@@ -792,6 +972,7 @@ class eMotimoModuleInstance extends InstanceBase {
 				this.setVariableValues({ LastPstID: -1});
 				this.setVariableValues({ LpActive: Number(tokens[1]) });
 				this.setVariableValues({ IsMoving: true });
+				this.isMoving = true;
 				this.checkFeedbacks('MovingStatus');
 				this.checkFeedbacks("LoopStatus");
 				this.checkFeedbacks("CurrentLooping");
@@ -804,26 +985,7 @@ class eMotimoModuleInstance extends InstanceBase {
 				this.checkFeedbacks("CurrentLooping");
 				return;
 			case 'Loop Not Configured':
-				let lastSent = this.recentList[0];
-				let [w1, w2] = lastSent.split(' ');
-				if (w1 === 'G24') {
-					let [q1, q2, preset] = w2.match(/^([A-Za-z]+)(\d+)$/); // Turning 'L0' -> ['L0', 'L', '0']
-					let setLpsRaw = this.getVariableValue('SetLps');
-					let setlps = [];
-
-					try { // convert the '[]' to []
-						setlps = JSON.parse(setLpsRaw) || [];
-					} catch (e) {
-						setlps = [];
-					}
-
-					if (setlps.includes(preset)) {
-						let index = setlps.findIndex((x) => x === preset);
-						setlps.splice(index, 1);
-						this.setVariableValues({ SetLps: JSON.stringify(setlps) }); // parse '[]' to [], push w2, set back to '[]'
-						this.checkFeedbacks('SetLoop');
-					}
-				}
+				this.log('warn', 'eMotimo reports that the requested loop is not configured');
 				return;
 			case 'Stop All Initiated':
 				this.setVariableValues({ LpActive: -1 });
@@ -860,11 +1022,18 @@ class eMotimoModuleInstance extends InstanceBase {
 				this.checkFeedbacks("StopBStatus");
 				this.checkFeedbacks("StopAStatusSmart");
 				this.checkFeedbacks("StopBStatusSmart");
+				this.checkFeedbacks("SlidePhysicalStopStatus");
 				return;
-			case 'Motor Profile Set':
-				this.setVariableValues({ CurrentMtrProf: tokens[1].trim()});
-				this.checkFeedbacks('MotorProfileSatus');
+			case 'Motor Profile Set': {
+				const reportedName = tokens.slice(1).join(':').trim();
+
+				this.log(
+					'debug',
+					`Motor profile acknowledged: ${reportedName}`
+				);
+
 				return;
+			}
 			default:
 		}
 		// other special responses //
@@ -978,6 +1147,8 @@ class eMotimoModuleInstance extends InstanceBase {
 					});
 
 					this.checkFeedbacks('MotorProfileSatus');
+
+					this.log('debug', `Detected active motor profile: ${profileName}`);
 				}
 			}
 
@@ -1011,7 +1182,8 @@ class eMotimoModuleInstance extends InstanceBase {
 			this.setVariableValues({ LastPstID: Number(preset) });
 			this.checkFeedbacks('CurrentPreset');
 			this.setVariableValues({ IsMoving: true });
-				this.checkFeedbacks('MovingStatus');
+			this.isMoving = true;
+			this.checkFeedbacks('MovingStatus');
 			return;
 		}
 
@@ -1046,6 +1218,7 @@ class eMotimoModuleInstance extends InstanceBase {
 				}
 				this.checkFeedbacks("StopAStatus");
 				this.checkFeedbacks("StopAStatusSmart");
+				this.checkFeedbacks("SlidePhysicalStopStatus");
 				return;
 			case 'StopB':
 				var positionRaw = tokens[1];
@@ -1067,6 +1240,7 @@ class eMotimoModuleInstance extends InstanceBase {
 				}
 				this.checkFeedbacks("StopBStatus");
 				this.checkFeedbacks("StopBStatusSmart");
+				this.checkFeedbacks("SlidePhysicalStopStatus");
 				return;
 		}
 	}

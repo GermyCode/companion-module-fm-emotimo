@@ -195,10 +195,12 @@ const DWELL_OPTIONS = [
 	},
 ]
 
-makeNewLoop = function(self, id) {
+const makeNewLoop = function(self, id) {
 	self.log('debug', `Loop ${id} does not exist yet. Adding now`)
-	LOOP_ID.push({ id: id, label: `Lp${id}` })
-	self.updateActions()
+	if (!LOOP_ID.some(item => Number(item.id) === Number(id))) {
+		LOOP_ID.push({ id: Number(id), label: `Lp${id}` });
+		self.updateActions();
+	}
 
 	self.ensureVariableDefinitions([
 		{ name: `Loop${id}RunT`, variableId: `Lp${id}RunT` },
@@ -209,8 +211,6 @@ makeNewLoop = function(self, id) {
 		{ name: `Loop${id}DwellB`, variableId: `Lp${id}DwellB` },
 	]);
 
-	self.setVariableDefinitions(variableList)
-
 	self.setVariableValues({ [`Lp${id}RunT`]: 50 })
 	self.setVariableValues({ [`Lp${id}RampT`]: 10 })
 	self.setVariableValues({ [`Lp${id}APoint`]: 0 })
@@ -219,10 +219,12 @@ makeNewLoop = function(self, id) {
 	self.setVariableValues({ [`Lp${id}DwellB`]: 500 })
 }
 
-makeNewPreset = function(self, id) {
+const makeNewPreset = function(self, id) {
 	self.log('debug', `Preset ${id} does not exist yet. Adding now`)
-	PRESET_ID.push({ id: id, label: `Pst${id}` })
-	self.updateActions()
+	if (!PRESET_ID.some(item => Number(item.id) === Number(id))) {
+		PRESET_ID.push({ id: Number(id), label: `Pst${id}` });
+		self.updateActions();
+	}
 
 	self.ensureVariableDefinitions([
 		{ name: `Preset${id}RunT`, variableId: `Pst${id}RunT` },
@@ -234,12 +236,20 @@ makeNewPreset = function(self, id) {
 		{ name: `Preset${id}M4Pos`, variableId: `Pst${id}M4Pos` },
 	]);
 
-	self.setVariableDefinitions(variableList)
-
 	self.setVariableValues({ [`Pst${id}RunT`]: 50 })
 	self.setVariableValues({ [`Pst${id}RampT`]: 10 })
 	self.setVariableValues({ [`Pst${id}Stat`]: 0 })
 }
+
+// Convert physical left/right into numerical Stop A/B
+const slideStopLetter = (self, physicalSide) => {
+    const increasesToward =
+        self.config?.m3PositionIncreaseDirection === 'left'
+            ? 'left'
+            : 'right';
+
+    return physicalSide === increasesToward ? 'B' : 'A';
+};
 
 module.exports = function (self) {
 	self.setActionDefinitions({
@@ -405,7 +415,7 @@ module.exports = function (self) {
 
 				self.setVariableValues({ [`${motor_name}SpeedLimit`]: speedtemp })
 
-				if (data.options.settype === 'smart' || motor_id === self.getVariableValue('CurreCurrentMtrSetCurrentMtrSetntLpSet')) {
+				if (data.options.settype === 'smart' || Number(motor_id) === Number(self.getVariableValue('CurrentMtrSet'))) {
 					self.setVariableValues({ CurrentMtrSpeed: speedtemp })
 				}
 			}
@@ -529,41 +539,44 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('info', 'Action Triggered: tnpositionDrive')
-				var temp = 0
-				var increment = 0
+				self.log('info', 'Action Triggered: tnpositionDrive');
 
-				if (cmd != '') {
-					if (data.options.id == 5) {
-						temp = self.getVariableValue('FPos')
-						increment = self.getVariableValue('FStep')
-					} else if (data.options.id == 6) {
-						temp = self.getVariableValue('IPos')
-						increment = self.getVariableValue('IStep')
-					} else if (data.options.id == 7) {
-						temp = self.getVariableValue('ZPos')
-						increment = self.getVariableValue('ZStep')
-					}
+				const motorId = Number(data.options.id);
+				const direction = Number(data.options.direction);
 
-					temp += (data.options.direction * increment);
-					// self.log('debug', 'Motor ID' + data.options.id + 'Position' + temp)
+				const motors = {
+					5: { position: 'FPos', increment: 'FStep' },
+					6: { position: 'IPos', increment: 'IStep' },
+					7: { position: 'ZPos', increment: 'ZStep' },
+				};
 
-					if (temp > 10000) {
-						temp = 10000;
-					} else if (temp < 0) {
-						temp = 0;
-					}
+				const motor = motors[motorId];
 
-					if (data.options.id == 5) {
-						self.setVariableValues({ FPos: temp })
-					} else if (data.options.id == 6) {
-						self.setVariableValues({ IPos: temp })
-					} else if (data.options.id == 7) {
-						self.setVariableValues({ ZPos: temp })
-					}
-
-					self.sendEmotimoAPICommand('G302 M' + data.options.id + ' P' + temp)
+				if (!motor || ![1, -1].includes(direction)) {
+					self.log('error', 'Invalid TN motor or direction');
+					return;
 				}
+
+				const position = Number(self.getVariableValue(motor.position));
+				const increment = Number(self.getVariableValue(motor.increment));
+
+				if (!Number.isFinite(position) || !Number.isFinite(increment) || increment <= 0) {
+					self.log('error', 'Invalid TN position or increment');
+					return;
+				}
+
+				if (!self.socket?.isConnected) {
+					self.log('warn', 'TN position command dropped: disconnected');
+					return;
+				}
+
+				// Keep the target within the controller's FIZ range
+				const target = Math.max(0, Math.min(10000, position + direction * increment));
+
+				// Preserve the existing immediate variable update
+				self.setVariableValues({ [motor.position]: target, });
+
+				self.sendEmotimoAPICommand(`G302 M${motorId} P${target}`);
 			},
 		},
 		positionDrive: {
@@ -806,7 +819,7 @@ module.exports = function (self) {
 					inversionState *= -1
 					self.setVariableValues({ TiltInversion: inversionState })
 				} else if (motor == 3) {
-					inversionState = self.getVariableValue('M3-SlideInversion')
+					inversionState = self.getVariableValue('M3Inversion')
 					inversionState *= -1
 					self.setVariableValues({ M3Inversion: inversionState })
 				} else if (motor == 4) {
@@ -845,6 +858,85 @@ module.exports = function (self) {
 			},
 		},
 
+		slidePhysicalStop: {
+			name: 'Slide (M3) Physical End Stop',
+			options: [
+				{
+					type: 'dropdown',
+					id: 'side',
+					label: 'Physical Side',
+					default: 'left',
+					choices: [
+						{ id: 'left', label: 'Left' },
+						{ id: 'right', label: 'Right' },
+					],
+				},
+				{
+					type: 'dropdown',
+					id: 'operation',
+					label: 'Operation',
+					default: 'set',
+					choices: [
+						{ id: 'set', label: 'Set at Current Position' },
+						{ id: 'clear', label: 'Clear This End' },
+						{
+							id: 'recall',
+							label: 'Recall (Moves ALL Axes With Stops)'
+						},
+					],
+				},
+			],
+			callback: async (data) => {
+				const side = data.options.side;
+				const operation = data.options.operation;
+
+				if (
+					!['left', 'right'].includes(side) ||
+					!['set', 'clear', 'recall'].includes(operation)
+				) {
+					self.log('warn', 'Invalid slide end-stop option');
+					return;
+				}
+
+				const stop = slideStopLetter(self, side);
+
+				const codes = stop === 'A'
+					? {
+						set: 'G213',
+						clear: 'G211',
+						recall: 'G217',
+						query: 'G215'
+					}
+					: {
+						set: 'G214',
+						clear: 'G212',
+						recall: 'G218',
+						query: 'G216'
+					};
+
+				self.log(
+					'info',
+					`Slide ${side}: ${operation} physical Stop ${stop}`
+				);
+
+				if (operation === 'recall') {
+					// G217/G218 move all axes with configured stops
+					self.sendEmotimoAPICommand(codes.recall);
+					return;
+				}
+
+				// Set or clear the selected end
+				self.sendEmotimoAPICommand(
+					`${codes[operation]} M3`
+				);
+
+				// Read back the stored stop
+				self.sendEmotimoAPICommand(
+					`${codes.query} M3`
+				);
+			},
+		},
+
 		//Limits
 		setStopA: {
 			name: 'Set Stop A',
@@ -857,6 +949,7 @@ module.exports = function (self) {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
 				}
 				self.sendEmotimoAPICommand('G213 M' + motor_id)
+				self.sendEmotimoAPICommand('G215 M' + motor_id);
 			}
 		},
 		setStopB: {
@@ -870,6 +963,7 @@ module.exports = function (self) {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
 				}
 				self.sendEmotimoAPICommand('G214 M' + motor_id)
+				self.sendEmotimoAPICommand('G216 M' + motor_id);
 			}
 		},
 
@@ -944,7 +1038,7 @@ module.exports = function (self) {
 				} else {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
 				}
-				self.sendEmotimoAPICommand('G219 M' + motor_id)
+				self.sendEmotimoAPICommand('G211 M' + motor_id)
 			}
 		},
 		clearStopB: {
@@ -957,7 +1051,7 @@ module.exports = function (self) {
 				} else {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
 				}
-				self.sendEmotimoAPICommand('G219 M' + motor_id)
+				self.sendEmotimoAPICommand('G212 M' + motor_id)
 			}
 		},
 		clearStopsByAxis: {
@@ -992,26 +1086,27 @@ module.exports = function (self) {
 					label: 'Direction',
 					default: 1,
 					choices: [...DIRECTION_ID,
-						{ id: 'set', label: 'Set Preset' }
+						{ id: 'set', label: 'Set Motor ID' }
 					]
 				},
 				{
 					id: 'setID',
 					type: 'number',
-					label: 'Set Preset ID',
-					default: 0,
-					min: 0,
-					max: 127,
+					label: 'Motor ID',
+					default: 1,
+					min: 1,
+					max: 9,
 					isVisible: (options) => options.direction === 'set'
 				}
 			],
 			callback: async (data) => {
 				self.log('info', 'Action Triggered: setMotorID')
-				var motor_id = self.getVariableValue('CurrentMtrSet')
+				let motor_id = Number(self.getVariableValue('CurrentMtrSet'));
+
 				if (data.options.direction === 'set') {
-					motor_id = data.options.setPst
+					motor_id = Number(data.options.setID);
 				} else {
-					motor_id += data.options.direction
+					motor_id += Number(data.options.direction);
 				}
 
 				if (motor_id > 9) {
@@ -1058,7 +1153,7 @@ module.exports = function (self) {
 				{
 					id: 'prodileid',
 					type: 'dropdown',
-					label: 'Profile: Default: User 1',
+					label: 'Profile: (Default: User 1)',
 					default: 5,
 					choices: MOTOR_PROFILES,
 				},
@@ -1074,8 +1169,15 @@ module.exports = function (self) {
 				self.log('info', 'Action Triggered: setMotorProfile')
 				let profile = data.options.prodileid
 				if (data.options.lockout) {
-					if (self.getVariableValue('IsMoving') || profile === MOTOR_PROFILES.find((i) => i.label === self.getVariableValue('CurrentMtrProf')).id) {
-						self.log('warn', 'Lockout Initiated, wait till it reaches its destination, or recall a different profile first')
+					const currentProfile = MOTOR_PROFILES.find(
+						item => item.label === self.getVariableValue('CurrentMtrProf')
+					);
+
+					if (
+						self.getVariableValue('IsMoving') ||
+						(currentProfile && Number(profile) === Number(currentProfile.id))
+					) {
+						self.log('warn', 'Motor profile change blocked by lockout');
 						return;
 					}
 				}
@@ -1398,8 +1500,9 @@ module.exports = function (self) {
 				self.setVariableValues({ CurrentPstM3Pos: m3pos })
 				self.setVariableValues({ CurrentPstM4Pos: m4pos })
 
-				self.checkFeedbacks("SetPreset")
-				self.checkFeedbacks("CurrentPreset")
+				self.checkFeedbacks("SetPreset");
+				self.checkFeedbacks("SetPresetSmart");
+				self.checkFeedbacks("CurrentPreset");
 			}
 		},
 
@@ -2299,44 +2402,76 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('info', 'Action Triggered: setMotorPosition')
-				const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-				// If a variable gets inputted, get that value, otherwise it takes the inputted value
-				var resolvedPanValue = await self.parseVariablesInString(data.options.pCoords)
-				var resolvedTiltValue = await self.parseVariablesInString(data.options.tCoords)
-				var resolvedSlideValue = await self.parseVariablesInString(data.options.sCoords)
-				var resolvedZoomValue = await self.parseVariablesInString(data.options.zCoords)
-				let sendBuf
+				self.log('info', 'Action Triggered: setMotorPosition');
 
-				// Pan
-				if (resolvedPanValue) { // if not blank, do things
-					self.log('debug', `Setting motor PAN to position ${resolvedPanValue}`)
-					self.setVariableValues({ 'PPos': resolvedPanValue })
-					self.sendEmotimoAPICommand(`G200 M1 P${resolvedPanValue}`)
-					await wait(200) // waits 200ms before continuing
+				const generation = self.motionGeneration;
+				const socket = self.socket;
+
+				const axes = [
+					{ option: 'pCoords', id: 1, variable: 'PPos' },
+					{ option: 'tCoords', id: 2, variable: 'TPos' },
+					{ option: 'sCoords', id: 3, variable: 'M3Pos' },
+					{ option: 'zCoords', id: 4, variable: 'M4Pos' },
+				];
+
+				const changes = [];
+
+				// Resolve and validate every requested coordinate first
+				for (const axis of axes) {
+					const resolved = String(
+						await self.parseVariablesInString(
+							String(data.options[axis.option] ?? '')
+						)
+					).trim();
+
+					// Cancel if a stop, disconnect, or socket replacement occurred
+					if (
+						self.motionGeneration !== generation ||
+						self.socket !== socket ||
+						!socket?.isConnected
+					) {
+						self.log('warn', 'Set Motor Position canceled');
+						return;
+					}
+
+					// Blank fields leave that axis unchanged
+					if (!resolved) continue;
+
+					const position = Number(resolved);
+
+					if (!Number.isSafeInteger(position)) {
+						self.log(
+							'error',
+							`Invalid ${axis.variable} coordinate: ${resolved}`
+						);
+						return;
+					}
+
+					changes.push({ ...axis, position });
 				}
-				// Tilt
-				if (resolvedTiltValue) { // if not blank, do things
-					self.log('debug', `Setting motor Tilt to position ${resolvedTiltValue}`)
-					self.setVariableValues({ 'TPos': resolvedTiltValue })
-					self.sendEmotimoAPICommand(`G200 M2 P${resolvedTiltValue}`)
-					await wait(200) // waits 200ms before continuing
+
+				// Apply the requested coordinate changes
+				for (const axis of changes) {
+					if (
+						self.motionGeneration !== generation ||
+						self.socket !== socket ||
+						!socket?.isConnected
+					) {
+						return;
+					}
+
+					self.sendEmotimoAPICommand(
+						`G200 M${axis.id} P${axis.position}`
+					);
+
+					self.setVariableValues({
+						[axis.variable]: axis.position
+					});
+
+					// Maintain the original delay between axis commands
+					await new Promise(resolve => setTimeout(resolve, 200));
 				}
-				// Slide
-				if (resolvedSlideValue) { // if not blank, do things
-					self.log('debug', `Setting motor M3 to position ${resolvedSlideValue}`)
-					self.setVariableValues({ 'M3Pos': resolvedSlideValue })
-					self.sendEmotimoAPICommand(`G200 M3 P${resolvedSlideValue}`)
-					await wait(200) // waits 200ms before continuing
-				}
-				//Zoom
-				if (resolvedZoomValue) { // if not blank, do things
-					self.log('debug', `Setting motor M4 to position ${resolvedZoomValue}`)
-					self.setVariableValues({ 'M4Pos': resolvedZoomValue })
-					self.sendEmotimoAPICommand(`G200 M4 P${resolvedZoomValue}`)
-					await wait(200) // waits 200ms before continuing
-				}
-			}
+			},
 		},
 		virtualInput: {
 			name: 'Virtual Button Input',
@@ -2389,10 +2524,19 @@ module.exports = function (self) {
 					if (self.config.prot == 'tcp') {
 						self.log('debug', 'sending to ' + self.config.host + ': ' + sendBuf.toString())
 
-						if (self.socket !== undefined && self.socket.isConnected) {
-							self.socket.send(sendBuf)
-						} else {
-							self.log('debug', 'Socket not connected :(')
+						if (!self.socket?.isConnected) {
+							self.log('warn', 'Raw command dropped: disconnected');
+							return;
+						}
+
+						try {
+							const sent = self.socket.send(sendBuf);
+
+							if (sent === false) {
+								self.log('warn', 'Raw TCP command was not sent');
+							}
+						} catch (err) {
+							self.log('error', `Raw TCP send failed: ${err.message}`);
 						}
 					}
 				}

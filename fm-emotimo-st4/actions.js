@@ -1,4 +1,16 @@
 const { variableList } = require('./variables')
+const {
+	MOTOR_ID,
+	TN_MOTOR_ID,
+	DIRECTION_ID,
+	MOTOR_SPEED,
+	MOTOR_PROFILES,
+	MOTOR_PROFILES_VELOCITIES,
+	PRESET_ID,
+	LOOP_ID,
+	VIRTUAL_BUTTON,
+	DEFAULTS
+} = require('./lists')
 
 const CHOICES_END = [
 	{ id: '', label: 'None' },
@@ -7,83 +19,6 @@ const CHOICES_END = [
 	{ id: '\r', label: 'CR - \\r (Old MacOS)' },
 	{ id: '\x00', label: 'NULL - \\x00 (Can happen)' },
 	{ id: '\n\r', label: 'LFCR - \\n\\r (Just stupid)' },
-]
-
-const MOTOR_ID = [
-	{ id: 1, label: 'Pan' },
-	{ id: 2, label: 'Tilt' },
-	{ id: 3, label: 'M3-Slide' },
-	{ id: 4, label: 'M4-Zoom' },
-	{ id: 5, label: 'TN1' },
-	{ id: 6, label: 'TN2' },
-	{ id: 7, label: 'TN3' },
-	{ id: 8, label: 'Roll' },
-	{ id: 9, label: 'Focus' },
-]
-
-const MOTOR_ID_UNSET = [ //This is used to have a null value so we can pull the CurrentMtrSet value instead
-	{ id: 0, label: 'Unset' },
-	{ id: 1, label: 'Pan' },
-	{ id: 2, label: 'Tilt' },
-	{ id: 3, label: 'M3-Slide' },
-	{ id: 4, label: 'M4-Zoom' },
-	{ id: 5, label: 'TN 1' },
-	{ id: 6, label: 'TN 2' },
-	{ id: 7, label: 'TN 3' },
-	{ id: 8, label: 'Roll' },
-	{ id: 9, label: 'Focus' },
-]
-
-const TN_MOTOR_ID = [
-	{ id: 5, label: 'TN 1' },
-	{ id: 6, label: 'TN 2' },
-	{ id: 7, label: 'TN 3' },
-]
-
-const DIRECTION_ID = [
-	{ id: 1, label: 'Positive' },
-	{ id: -1, label: 'Negative' },
-]
-
-const MOTOR_SPEED = [
-	{ id: 0, label: 'Default' },
-	{ id: 5000, label: 'Slow' },
-	{ id: 25000, label: 'Medium' },
-	{ id: 50000, label: 'Fast' },
-	{ id: 100000, label: 'Fastest' },
-
-]
-
-const MOTOR_PROFILES = [
-	{ id: 0, label: 'Quiet/Fast' },
-	{ id: 1, label: 'Quiet/Medium' },
-	{ id: 2, label: 'Quiet/Slow' },
-	{ id: 3, label: 'Timelapse' },
-	{ id: 4, label: 'Fastest' },
-	{ id: 5, label: 'User Defined 1' },
-	{ id: 6, label: 'User Defined 2' },
-	{ id: 7, label: 'Inertia Wheels' },
-]
-
-var PRESET_ID = [
-	{ id: 0, label: 'Pst0' },
-]
-
-var LOOP_ID = [
-	{ id: 0, label: 'Lp0' },
-]
-
-const VIRTUAL_BUTTON = [
-	{ id: 0, label: 'Enter' },
-	{ id: 1, label: 'Up' },
-	{ id: 2, label: 'Right' },
-	{ id: 3, label: 'Down' },
-	{ id: 4, label: 'Left' },
-	{ id: 5, label: 'Back' },
-	{ id: 6, label: 'Enter Held' },
-	{ id: 7, label: 'Triangle' },
-	{ id: 8, label: 'Circle' },
-
 ]
 
 const CHOICES_SET_TYPE = [
@@ -174,7 +109,7 @@ const LP_OPTIONS = [
 		type: 'number',
 		label: 'Value',
 		id: 'setvalue',
-		min: 10,
+		min: 0,
 		max: 600,
 		default: 50,
 		isVisible: (options) => options.setopt === 'set'
@@ -209,6 +144,103 @@ const MOTOR_OPTIONS = [
 	},
 ]
 
+const DWELL_OPTIONS = [
+	{
+		type: 'dropdown',
+		id: 'settype',
+		label: 'Set Type',
+		default: 'smart',
+		choices: CHOICES_SET_TYPE,
+		tooltip: 'Smart: The current loop selected\nID: Select a specific loop ID to change',
+	},
+	{
+		type: 'dropdown',
+		id: 'id',
+		label: 'ID',
+		default: 0,
+		choices: LOOP_ID,
+		isVisible: (options) => options.settype === 'id',
+		tooltip: 'If you dont see a specific preset ID, make sure it is set first',
+	},
+	{
+		type: 'dropdown',
+		id: 'setopt',
+		label: 'Set Options',
+		default: 'set',
+		choices: CHOICES_SET,
+		tooltip: 'Set Value: set a specific value\nIncrement: Increase by a value each time\nDecrement: Decrease by a value each time\nReset: Reset to the default value',
+	},
+	{
+		type: 'static-text',
+		label: 'Info',
+		value: 'In Miliseconds, 1000ms = 1 sec, default 500ms = 0.5 sec',
+	},
+	{
+		type: 'number',
+		label: 'Value',
+		id: 'setvalue',
+		min: 300,
+		max: 60000,
+		default: 500,
+		isVisible: (options) => options.setopt === 'set'
+	},
+	{
+		type: 'number',
+		label: 'Value',
+		id: 'ammount',
+		min: 1,
+		max: 60000,
+		default: 100,
+		isVisible: (options) => options.setopt === 'up' || options.setopt === 'down'
+	},
+]
+
+makeNewLoop = function(self, id) {
+	self.log('debug', `Loop ${id} does not exist yet. Adding now`)
+	LOOP_ID.push({ id: id, label: `Lp${id}` })
+	self.updateActions()
+
+	self.ensureVariableDefinitions([
+		{ name: `Loop${id}RunT`, variableId: `Lp${id}RunT` },
+		{ name: `Loop${id}RampT`, variableId: `Lp${id}RampT` },
+		{ name: `Loop${id}APoint`, variableId: `Lp${id}APoint` },
+		{ name: `Loop${id}BPoint`, variableId: `Lp${id}BPoint` },
+		{ name: `Loop${id}DwellA`, variableId: `Lp${id}DwellA` },
+		{ name: `Loop${id}DwellB`, variableId: `Lp${id}DwellB` },
+	]);
+
+	self.setVariableDefinitions(variableList)
+
+	self.setVariableValues({ [`Lp${id}RunT`]: 50 })
+	self.setVariableValues({ [`Lp${id}RampT`]: 10 })
+	self.setVariableValues({ [`Lp${id}APoint`]: 0 })
+	self.setVariableValues({ [`Lp${id}BPoint`]: 0 })
+	self.setVariableValues({ [`Lp${id}DwellA`]: 500 })
+	self.setVariableValues({ [`Lp${id}DwellB`]: 500 })
+}
+
+makeNewPreset = function(self, id) {
+	self.log('debug', `Preset ${id} does not exist yet. Adding now`)
+	PRESET_ID.push({ id: id, label: `Pst${id}` })
+	self.updateActions()
+
+	self.ensureVariableDefinitions([
+		{ name: `Preset${id}RunT`, variableId: `Pst${id}RunT` },
+		{ name: `Preset${id}RampT`, variableId: `Pst${id}RampT` },
+		{ name: `Preset${id}Status`, variableId: `Pst${id}Stat` },
+		{ name: `Preset${id}PanPos`, variableId: `Pst${id}PanPos` },
+		{ name: `Preset${id}TiltPos`, variableId: `Pst${id}TiltPos` },
+		{ name: `Preset${id}M3Pos`, variableId: `Pst${id}M3Pos` },
+		{ name: `Preset${id}M4Pos`, variableId: `Pst${id}M4Pos` },
+	]);
+
+	self.setVariableDefinitions(variableList)
+
+	self.setVariableValues({ [`Pst${id}RunT`]: 50 })
+	self.setVariableValues({ [`Pst${id}RampT`]: 10 })
+	self.setVariableValues({ [`Pst${id}Stat`]: 0 })
+}
+
 module.exports = function (self) {
 	self.setActionDefinitions({
 
@@ -236,7 +268,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: Jog Motors')
+				self.log('info', 'Action Triggered: Jog Motors')
 				if (data.options.settype ===  'id') {
 					var motor_id = data.options.id
 				} else {
@@ -293,13 +325,13 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: Jog Motors STOP')
+				self.log('info', 'Action Triggered: Jog Motors STOP')
 				if (data.options.settype ===  'id') {
 					var motor_id = data.options.id
 				} else {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
 				}
-				self.sendEmotimoAPICommand('G300 M' + motor_id + ' V0')
+				self.stopMotorJog(motor_id);
 			},
 		},
 		setJogSpeedLimit: {
@@ -333,7 +365,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setJogSpeedLimit')
+				self.log('info', 'Action Triggered: setJogSpeedLimit')
 				if (data.options.settype ===  'id') {
 					var motor_id = data.options.id
 				} else {
@@ -398,7 +430,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: Set Cruise Speed')
+				self.log('info', 'Action Triggered: Set Cruise Speed')
 				var motorSpeed = 0
 				var motorInversion = 1
 				var rawMotorSpeed = 0
@@ -423,7 +455,7 @@ module.exports = function (self) {
 						rawMotorSpeed = 500
 					} else if (rawMotorSpeed < -500) {
 						rawMotorSpeed = -500
-					} 
+					}
 					motorSpeed = motorInversion * temp / 100.0 * rawMotorSpeed
 				} else {
 					rawMotorSpeed += data.options.direction * 5
@@ -431,7 +463,7 @@ module.exports = function (self) {
 						rawMotorSpeed = 100
 					} else if (rawMotorSpeed < -100) {
 						rawMotorSpeed = -100
-					} 
+					}
 					motorSpeed = motorInversion * temp / 100.0 * rawMotorSpeed
 				}
 
@@ -453,15 +485,15 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: resetCruiseSpeed')
+				self.log('info', 'Action Triggered: resetCruiseSpeed')
 				if (data.options.id == 1) {
 					self.setVariableValues({ PanCruiseSpeed: 0 })
 				} else if (data.options.id == 2) {
 					self.setVariableValues({ TiltCruiseSpeed: 0 })
 				} else if (data.options.id == 3) {
-					self.setVariableValues({ 'M3-SlideCruiseSpeed': 0 })
+					self.setVariableValues({ M3CruiseSpeed: 0 })
 				} else if (data.options.id == 4) {
-					self.setVariableValues({ 'M4-ZoomCruiseSpeed': 0 })
+					self.setVariableValues({ M4CruiseSpeed: 0 })
 				} else if (data.options.id == 5) {
 					self.setVariableValues({ TN1CruiseSpeed: 0 })
 				} else if (data.options.id == 6) {
@@ -474,7 +506,7 @@ module.exports = function (self) {
 					self.setVariableValues({ FocusCruiseSpeed: 0 })
 				}
 
-				self.sendEmotimoAPICommand('G301 M' + data.options.id + ' V0')
+				self.stopMotorJog(data.options.id);
 			}
 		},
 
@@ -497,7 +529,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: tnpositionDrive')
+				self.log('info', 'Action Triggered: tnpositionDrive')
 				var temp = 0
 				var increment = 0
 
@@ -553,7 +585,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: positionDrive')
+				self.log('info', 'Action Triggered: positionDrive')
 				var cmdParam ='X'
 				var temp = 0
 				var increment = 0
@@ -567,11 +599,11 @@ module.exports = function (self) {
 					increment = self.getVariableValue('TStep')
 					cmdParam = 'Y'
 				} else if (data.options.id == 3) {
-					temp = self.getVariableValue('SPos')
+					temp = self.getVariableValue('M3Pos')
 					increment = self.getVariableValue('SStep')
 					cmdParam = 'Z'
 				} else if (data.options.id == 4) {
-					temp = self.getVariableValue('MPos')
+					temp = self.getVariableValue('M4Pos')
 					increment = self.getVariableValue('MStep')
 					cmdParam = 'W'
 				} else if (data.options.id == 5) {
@@ -600,9 +632,9 @@ module.exports = function (self) {
 				} else if (data.options.id == 2) {
 					self.setVariableValues({ TPos: temp })
 				} else if (data.options.id == 3) {
-					self.setVariableValues({ SPos: temp })
+					self.setVariableValues({ M3Pos: temp })
 				} else if (data.options.id == 4) {
-					self.setVariableValues({ MPos: temp })
+					self.setVariableValues({ M4Pos: temp })
 				} else if (data.options.id == 5) {
 					self.setVariableValues({ FPos: temp })
 				} else if (data.options.id == 6) {
@@ -628,7 +660,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: toggleIncrement')
+				self.log('info', 'Action Triggered: toggleIncrement')
 				var temp = 0
 
 				if (data.options.id == 1) {
@@ -710,9 +742,8 @@ module.exports = function (self) {
 			name: 'Stop All Motors',
 			options: [],
 			callback: async () => {
-				self.log('warn', 'Action: stopMotors')
-				self.setVariableValues({ 'LastPstID': -1 })
-				self.sendEmotimoAPICommand('G911')
+				self.log('info', 'Action Triggered: stopMotors');
+				self.stopAllMotors();
 			},
 		},
 
@@ -728,7 +759,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async () => {
-				self.log('warn', 'Action: homeRS')
+				self.log('info', 'Action Triggered: homeRS')
 				self.sendEmotimoAPICommand('G202')
 			}
 		},
@@ -736,7 +767,7 @@ module.exports = function (self) {
 			name: 'Calibrate All TN',
 			options: [],
 			callback: async () => {
-				self.log('warn', 'Action: calibrateAllTN')
+				self.log('info', 'Action Triggered: calibrateAllTN')
 				self.sendEmotimoAPICommand('G812 C0')
 			}
 		},
@@ -752,7 +783,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: calibrateTNMotor')
+				self.log('info', 'Action Triggered: calibrateTNMotor')
 				self.sendEmotimoAPICommand('G812 C0 M' + (data.options.id-4))
 			}
 		},
@@ -761,11 +792,10 @@ module.exports = function (self) {
 			name: 'Invert Current Motor',
 			options: [],
 			callback: async () => {
-				self.log('warn', 'Action: invertCurrentAxis')
+				self.log('info', 'Action Triggered: invertCurrentAxis')
 				var motor = self.getVariableValue('CurrentMtrSet')
 				var motorInvertName = ''
 				var inversionState = 0
-				
 
 				if (motor == 1) {
 					inversionState = self.getVariableValue('PanInversion')
@@ -778,11 +808,11 @@ module.exports = function (self) {
 				} else if (motor == 3) {
 					inversionState = self.getVariableValue('M3-SlideInversion')
 					inversionState *= -1
-					self.setVariableValues({ 'M3-SlideInversion': inversionState })
+					self.setVariableValues({ M3Inversion: inversionState })
 				} else if (motor == 4) {
-					inversionState = self.getVariableValue('M4-ZoomInversion')
+					inversionState = self.getVariableValue('M4Inversion')
 					inversionState *= -1
-					self.setVariableValues({ 'M4-ZoomInversion': inversionState })
+					self.setVariableValues({ M4Inversion: inversionState })
 				} else if (motor == 5) {
 					inversionState = self.getVariableValue('TN1Inversion')
 					inversionState *= -1
@@ -820,7 +850,7 @@ module.exports = function (self) {
 			name: 'Set Stop A',
 			options: [...MOTOR_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setStopA')
+				self.log('info', 'Action Triggered: setStopA')
 				if (data.options.settype === 'id') { // Not Smart type
 					var motor_id = data.options.id
 				} else {
@@ -833,7 +863,7 @@ module.exports = function (self) {
 			name: 'Set Stop B',
 			options: [...MOTOR_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setStopB')
+				self.log('info', 'Action Triggered: setStopB')
 				if (data.options.settype === 'id') { // Not Smart type
 					var motor_id = data.options.id
 				} else {
@@ -859,20 +889,16 @@ module.exports = function (self) {
 					id: 'id',
 					label: 'Motor ID',
 					default: 0,
-					choices: MOTOR_ID_UNSET,
+					choices: MOTOR_ID,
 					isVisible: (options) => options.settype === 'id',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: recallStopA')
+				self.log('info', 'Action Triggered: recallStopA')
 				if (data.options.settype ===  'id') {
 					var motor_id = data.options.id
 				} else {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
-				}
-
-				if (motor_id == 0) {
-					motor_id = self.getVariableValue('CurrentMtrSet')
 				}
 				self.sendEmotimoAPICommand('G217 M' + motor_id)
 			}
@@ -893,20 +919,16 @@ module.exports = function (self) {
 					id: 'id',
 					label: 'Motor ID',
 					default: 0,
-					choices: MOTOR_ID_UNSET,
+					choices: MOTOR_ID,
 					isVisible: (options) => options.settype === 'id',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: recallStopB')
+				self.log('info', 'Action Triggered: recallStopB')
 				if (data.options.settype ===  'id') {
 					var motor_id = data.options.id
 				} else {
 					var motor_id = self.getVariableValue('CurrentMtrSet')
-				}
-
-				if (motor_id == 0) {
-					motor_id = self.getVariableValue('CurrentMtrSet')
 				}
 				self.sendEmotimoAPICommand('G218 M' + motor_id)
 			}
@@ -916,7 +938,7 @@ module.exports = function (self) {
 			name: 'Clear Stop A',
 			options: [...MOTOR_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: clearStopA')
+				self.log('info', 'Action Triggered: clearStopA')
 				if (data.options.settype === 'id') { // Not Smart type
 					var motor_id = data.options.id
 				} else {
@@ -929,7 +951,7 @@ module.exports = function (self) {
 			name: 'Clear Stop B',
 			options: [...MOTOR_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: clearStopB')
+				self.log('info', 'Action Triggered: clearStopB')
 				if (data.options.settype === 'id') { // Not Smart type
 					var motor_id = data.options.id
 				} else {
@@ -942,7 +964,7 @@ module.exports = function (self) {
 			name: 'Clear Stops by Axis',
 			options: [...MOTOR_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: clearStopByAxis')
+				self.log('info', 'Action Triggered: clearStopByAxis')
 				if (data.options.settype === 'id') { // Not Smart type
 					var motor_id = data.options.id
 				} else {
@@ -955,7 +977,7 @@ module.exports = function (self) {
 			name: 'Clear All Stops',
 			options: [],
 			callback: async () => {
-				self.log('warn', 'Action: clearAllStops')
+				self.log('info', 'Action Triggered: clearAllStops')
 				self.sendEmotimoAPICommand('G219 M0')
 			}
 		},
@@ -984,7 +1006,7 @@ module.exports = function (self) {
 				}
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setMotorID')
+				self.log('info', 'Action Triggered: setMotorID')
 				var motor_id = self.getVariableValue('CurrentMtrSet')
 				if (data.options.direction === 'set') {
 					motor_id = data.options.setPst
@@ -1039,14 +1061,25 @@ module.exports = function (self) {
 					label: 'Profile: Default: User 1',
 					default: 5,
 					choices: MOTOR_PROFILES,
-				}
+				},
+				{
+					type: 'checkbox',
+					id: 'lockout',
+					label: 'Lockout',
+					default: false,
+					tooltip: 'if its already moving somewhere, it wont recall somewhere else until it reaches its destination or it stops. Or if its the most recent recalled preset, it wont do anything',
+				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setMotorProfile')
-				const selProf = data.options.prodileid
-				self.setVariableValues({ CurrentMtrProf: selProf})
-
-				self.sendEmotimoAPICommand('G102 P' + selProf)
+				self.log('info', 'Action Triggered: setMotorProfile')
+				let profile = data.options.prodileid
+				if (data.options.lockout) {
+					if (self.getVariableValue('IsMoving') || profile === MOTOR_PROFILES.find((i) => i.label === self.getVariableValue('CurrentMtrProf')).id) {
+						self.log('warn', 'Lockout Initiated, wait till it reaches its destination, or recall a different profile first')
+						return;
+					}
+				}
+				self.sendEmotimoAPICommand('G102 P' + profile)
 			}
 		},
 
@@ -1054,7 +1087,7 @@ module.exports = function (self) {
 			name: 'Zero Motors',
 			options: [],
 			callback: async () => {
-				self.log('warn', 'Action: zeroMotors')
+				self.log('info', 'Action Triggered: zeroMotors')
 				self.sendEmotimoAPICommand('G201')
 			}
 		},
@@ -1063,9 +1096,14 @@ module.exports = function (self) {
 //  ***   PRESET STUFFS   ***
 //============================
 
+		// To-DO: Make reset preset action
+		// option to soft reset it, where it only resets companion things, and an option to full reset, sets preset positions in the emotimo to the default whatever positions
+		// To-DO: Make request action, to get the inputted preset/stop/performance values from the emotimo
+		// options for preset/stop/performance, where it sends the command to request approprate data
+
 		savePset: {
 			name: 'Save Preset',
-			options: [ 
+			options: [
 				{
 					type: 'dropdown',
 					id: 'settype',
@@ -1075,41 +1113,40 @@ module.exports = function (self) {
 					tooltip: 'Smart: The current preset selected\nPreset: Select a specific preset to change',
 				},
 				{
-					type: 'number',
+					type: 'textinput',
 					id: 'id',
 					label: 'Preset ID',
-					default: 0,
-					min: 0,
-					max: 127,
+					default: '0',
+					// min: 0,
+					// max: 127,
+					useVariables: { local: true },
+					regex: '/^(?:([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|\\$\\([^)]*\\))$/',
+					tooltip: 'Enter a number (0-127) or a variable',
 					isVisible: (options) => options.settype === 'id',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: savePset')
+				self.log('info', 'Action Triggered: savePset')
 				if (data.options.settype === 'id') { // Not Smart type
-					var preset = data.options.id
+					const s = (await self.parseVariablesInString(data.options.id)).trim()
+					const preset = Number(s)
+					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
+						self.log('warn', `Preset must be 0-127; got ${s}`)
+						return;
+					}
 				} else {
 					var preset = self.getVariableValue('CurrentPstSet')
 				}
-
 				var runtemp = self.getVariableValue('Pst'+preset+'RunT') || 50
 				var ramptemp = self.getVariableValue('Pst'+preset+'RampT') || 10
 
-				if (!PRESET_ID.some(p => p.id === preset)) {
-					self.log('debug', 'Preset ' + preset + ' is not already set. Setting now')
-					self.sendEmotimoAPICommand('G21 P' + preset + ' T' + runtemp / 10 + ' A' + ramptemp / 10)
-					setTimeout(() => {
-						self.log('debug', 'Getting info for new preset')
-						self.sendEmotimoAPICommand('G752 P' + preset)
-					}, 100)
-				} else {
-				self.sendEmotimoAPICommand('G21 P' + preset + ' T' + runtemp / 10 + ' A' + ramptemp / 10)
-				}
+				self.sendEmotimoAPICommand(`G21 P${preset} T${runtemp / 10} A${ramptemp / 10}`)
+				// self.pstModified = false
 			},
 		},
 		recallPset: {
 			name: 'Recall Preset',
-			options: [ 
+			options: [
 				{
 					type: 'dropdown',
 					id: 'settype',
@@ -1119,35 +1156,182 @@ module.exports = function (self) {
 					tooltip: 'Smart: The current preset selected\nPreset: Select a specific preset to change',
 				},
 				{
-					type: 'number',
+					type: 'textinput',
 					id: 'id',
 					label: 'Preset ID',
-					default: 0,
-					min: 0,
-					max: 127,
+					default: '0',
+					useVariables: { local: true },
+					regex: '/^(?:([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|\\$\\([^)]*\\))$/',
+					tooltip: 'Enter a number (0-127) or a variable',
 					isVisible: (options) => options.settype === 'id',
+				},
+				{
+					type: 'checkbox',
+					id: 'lockout',
+					label: 'Lockout',
+					default: false,
+					tooltip: 'if its already moving somewhere, it wont recall somewhere else until it reaches its destination or it stops. Or if its the most recent recalled preset, it wont do anything',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: recallPset')
+				self.log('info', 'Action Triggered: recallPset')
 				if (data.options.settype === 'id') { // Not Smart type
-					var preset = data.options.id
+					const s = (await self.parseVariablesInString(data.options.id)).trim()
+					var preset = Number(s)
+					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
+						self.log('warn', `Preset must be 0-127; got ${s}`)
+						return;
+					}
 				} else {
 					var preset = self.getVariableValue('CurrentPstSet')
 				}
 
-				if (!PRESET_ID.some(p => p.id === preset)) {
-					self.log('error', 'Module: Cannot recall preset ' + preset + ' because it is not set yet')
+				if (data.options.lockout) {
+					if (self.getVariableValue('IsMoving') || self.getVariableValue('LastPstID') === preset) {
+						self.log('warn', 'Lockout Initiated, wait till it reaches its destination, or recall a different preset first')
+						return;
+					}
+				}
+
+				let setPstsRaw = self.getVariableValue('SetPsts')
+				let setpsts = []
+
+				try { // convert the '[]' to []
+					setpsts = JSON.parse(setPstsRaw) || []
+				} catch (e) {
+					setpsts = []
+				}
+
+				if (!PRESET_ID.some(p => p.id === preset) || !setpsts.includes(preset)) {
+					self.log('error', 'Module: Cannot recall preset ' + preset + ' because it is not configured yet')
 					return;
 				}
 
-				const cmd = 'G20 P' + preset
-				self.setVariableValues({ LastPstID: preset })
-				self.log('debug', 'Recalled Preset: ' + preset)
-				self.sendEmotimoAPICommand(cmd)
+				// if (self.pstModified) { // if its not saved or its been modified, then send command
+					var runtemp = self.getVariableValue('Pst'+preset+'RunT') || 50
+					var ramptemp = self.getVariableValue('Pst'+preset+'RampT') || 10
+					self.sendEmotimoAPICommand(`G20 P${preset} T${runtemp / 10} A${ramptemp / 10}`)
+					// self.pstModified = false
+				// } else {
+				// 	self.sendEmotimoAPICommand(`G20 P${preset}`);
+				// }
 			},
 		},
+		// removePset: {
+		// 	name: 'Remove Preset',
+		// 	options: [
+		// 		{
+		// 			type: 'dropdown',
+		// 			id: 'settype',
+		// 			label: 'Set Type',
+		// 			default: 'smart',
+		// 			choices: CHOICES_SET_TYPE,
+		// 			tooltip: 'Smart: The current preset selected\nPreset: Select a specific preset to change',
+		// 		},
+		// 		{
+		// 			type: 'dropdown',
+		// 			id: 'setopt',
+		// 			label: 'Set Options',
+		// 			default: 'soft',
+		// 			choices: [
+		// 				{ id: 'soft', label: 'Soft Remove'},
+		// 				{ id: 'full', label: 'Full Remove'},
+		// 			],
+		// 			tooltip: 'Soft Remove: removes companion side variables\nFull Remove: removes/resets emotimo side',
+		// 		},
+		// 		{
+		// 			type: 'number',
+		// 			id: 'id',
+		// 			label: 'Preset ID',
+		// 			default: 1,
+		// 			min: 1,
+		// 			max: 127,
+		// 			isVisible: (options) => options.settype === 'id',
+		// 		},
+		// 	],
+		// 	callback: async (data) => {
+		// 		self.log('info', 'Action Triggered: removePset')
+		// 		if (data.options.settype === 'id') { // Not Smart type
+		// 			var preset = data.options.id
+		// 		} else {
+		// 			var preset = self.getVariableValue('CurrentPstSet')
+		// 		}
 
+		// 		if (preset < 0) {
+		// 			preset = 0;
+		// 		} else if (preset > 127) {
+		// 			preset = 127;
+		// 		}
+
+		// 		if (preset <= 0) {
+		// 			self.log('warn', 'Cannot remove preset 0')
+		// 			return;
+		// 		}
+
+		// 		if (variableList.some(o => o.variableId === `Pst${preset}Stat`) || data.options.setopt === 'full') { // if it exists in the variable list. OR if full is selected jsut incase it doesnt exist in the list but you want to remove it from the emotimo
+		// 			if (data.options.setopt === 'soft') {
+		// 				self.log('debug', 'soft removing preset ' + preset)
+		// 			}
+		// 			if (preset === self.getVariableValue('CurrentPstSet')) {
+		// 				self.setVariableValues({ CurrentPstSet: preset-1})
+		// 			}
+
+		// 			// cant use .filter here since its a const import
+		// 			for (let i = PRESET_ID.length - 1; i >= 0; i--) {
+		// 				if (PRESET_ID[i].id === preset) {
+		// 					PRESET_ID.splice(i, 1)
+		// 				}
+		// 			}
+		// 			self.updateActions()
+
+		// 			let variableListNew = variableList.filter(o => !o.variableId.startsWith(`Pst${preset}`)); // filters out all entries that start with 'Pst{preset}' and new variableList becomes everything else but that
+		// 			self.updateVariableDefinitions(variableListNew);
+
+		// 			self.updateFeedbacks();
+
+		// 			if (data.options.setopt === 'full') {
+		// 				self.log('debug', 'Full removing preset ' + preset)
+		// 				let part1CMD = 'G21 P' + preset + ' T' + DEFAULTS['RunT'] / 10 + ' A' + DEFAULTS['RampT'] / 10
+		// 				let part2CMD = ' X' + DEFAULTS['PanPos'] + ' Y' + DEFAULTS['TiltPos'] + ' Z' + DEFAULTS['M3Pos'] + ' W' + DEFAULTS['M4Pos']
+		// 				self.sendEmotimoAPICommand(part1CMD + part2CMD)
+		// 			}
+		// 		} else {
+		// 			self.log('warn', 'Preset info ' + preset + ' Does not exist. Nothing removed');
+		// 			return;
+		// 		}
+		// 	},
+		// },
+
+		removePsetTemp: {
+			name: 'Remove Preset',
+			options: [
+				{
+					type: 'number',
+					id: 'id',
+					label: 'Preset ID',
+					default: 0,
+					min: 1,
+					max: 127,
+				},
+			],
+			callback: async (data) => {
+				self.log('info', 'Action Triggered: removePset')
+				let preset = data.options.id
+				if (preset < 0) {
+					preset = 0;
+				} else if (preset > 127) {
+					preset = 127;
+				}
+				if (preset <= 0) {
+					self.log('warn', 'Cannot remove preset 0')
+					return;
+				}
+
+				self.setVariableValues({ [`Pst${preset}Stat`]: 0 })
+				self.checkFeedbacks('SetPreset')
+				self.checkFeedbacks('SetPresetSmart')
+			}
+		},
 		setPresetID: {
 			name: 'Set Preset ID',
 			options: [
@@ -1161,56 +1345,40 @@ module.exports = function (self) {
 					]
 				},
 				{
-					id: 'gotoPst',
-					type: 'number',
-					label: 'Set Preset ID',
+					type: 'textinput',
+					id: 'id',
+					label: 'Preset ID',
 					default: 0,
-					min: 0,
-					max: 127,
-					isVisible: (options) => options.direction === 'set'
-				}
+					// min: 0,
+					// max: 127,
+					useVariables: { local: true },
+					regex: '/^(?:([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|\\$\\([^)]*\\))$/',
+					tooltip: 'Enter a number (0-127) or a variable',
+					isVisible: (options) => options.direction === 'set',
+				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setPresetID')
+				self.log('info', 'Action Triggered: setPresetID')
 				var preset = self.getVariableValue('CurrentPstSet')
 				if (data.options.direction === 'set') {
-					preset = data.options.gotoPst
+					const s = (await self.parseVariablesInString(data.options.id)).trim()
+					preset = Number(s)
+					if (!Number.isFinite(preset) || preset < 0 || preset > 127) {
+						self.log('warn', `Preset must be 0-127; got ${s}`)
+						return;
+					}
 				} else {
 					preset += data.options.direction
 				}
 
 				if (preset < 0) {
 					preset = 0;
-				} else if (preset > 127) { 
+				} else if (preset > 127) {
 					preset = 127;
 				}
 
-				var exists = false
-				for (const item of variableList) {
-					if (item.variableId === `Pst${preset}Stat`) {
-						exists = true
-						break
-					}
-				}
-				if (!exists) {
-					self.log('debug', `Preset ${preset} does not exist yet. Adding now`)
-
-					PRESET_ID.push({ id: preset, label: `Pst${preset}` })
-					self.updateActions()
-
-					variableList.push({ name: `Preset${preset}RunT`, variableId: `Pst${preset}RunT` })
-					variableList.push({ name: `Preset${preset}RampT`, variableId: `Pst${preset}RampT` })
-					variableList.push({ name: `Preset${preset}Status`, variableId: `Pst${preset}Stat` })
-					variableList.push({ name: `Preset${preset}PanPos`, variableId: `Pst${preset}PanPos` })
-					variableList.push({ name: `Preset${preset}TiltPos`, variableId: `Pst${preset}TiltPos` })
-					variableList.push({ name: `Preset${preset}M3Pos`, variableId: `Pst${preset}M3Pos` })
-					variableList.push({ name: `Preset${preset}M4Pos`, variableId: `Pst${preset}M4Pos` })
-
-					self.setVariableDefinitions(variableList)
-
-					self.setVariableValues({ [`Pst${preset}RunT`]: 50 })
-					self.setVariableValues({ [`Pst${preset}RampT`]: 10 })
-					self.setVariableValues({ [`Pst${preset}Stat`]: 0 })
+				if (!variableList.some(o => o.variableId === `Pst${preset}Stat`)) {
+					makeNewPreset(self, preset)
 				}
 
 				var ramptemp = self.getVariableValue(`Pst${preset}RampT`)
@@ -1223,14 +1391,15 @@ module.exports = function (self) {
 				self.log('debug', 'Preset ID: ' + preset + ' RunT: ' + runtemp + ' RampT: ' + ramptemp + ' PanPos: ' + panpos + ' TiltPos: ' + tiltpos + ' M3Pos: ' + m3pos + ' M4Pos: ' + m4pos)
 
 				self.setVariableValues({ CurrentPstSet: preset })
-				self.setVariableValues({ CurrentPstSetRun: runtemp })
-				self.setVariableValues({ CurrentPstSetRamp: ramptemp })
+				self.setVariableValues({ CurrentPstRun: runtemp })
+				self.setVariableValues({ CurrentPstRamp: ramptemp })
 				self.setVariableValues({ CurrentPstPanPos: panpos })
 				self.setVariableValues({ CurrentPstTiltPos: tiltpos })
 				self.setVariableValues({ CurrentPstM3Pos: m3pos })
 				self.setVariableValues({ CurrentPstM4Pos: m4pos })
 
-				self.checkFeedbacks("SetPresetSmart")
+				self.checkFeedbacks("SetPreset")
+				self.checkFeedbacks("CurrentPreset")
 			}
 		},
 
@@ -1238,7 +1407,7 @@ module.exports = function (self) {
 			name: 'Set Preset Run Time',
 			options: [...PST_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setPresetRunTime')
+				self.log('info', 'Action Triggered: setPresetRunTime')
 				var skip = false
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
@@ -1246,8 +1415,8 @@ module.exports = function (self) {
 					var ramptemp = self.getVariableValue('Pst'+preset+'RampT')
 				} else {
 					var preset = self.getVariableValue('CurrentPstSet')
-					var runtemp = self.getVariableValue('CurrentPstSetRun')
-					var ramptemp = self.getVariableValue('CurrentPstSetRamp')
+					var runtemp = self.getVariableValue('CurrentPstRun')
+					var ramptemp = self.getVariableValue('CurrentPstRamp')
 				}
 
 				if (data.options.setopt === 'set') {
@@ -1262,10 +1431,12 @@ module.exports = function (self) {
 
 				if (runtemp > 600) {
 					runtemp = 600;
-					skip = true
 				} else if (runtemp < 10) {
 					runtemp = 10;
-					skip = true
+				}
+
+				if (!variableList.some(o => o.variableId === `Pst${preset}Stat`)) {
+					makeNewPreset(self, preset)
 				}
 
 				self.log('debug', 'Preset ID: ' + preset + ' RunT: ' + runtemp + ' RampT: ' + ramptemp)
@@ -1273,19 +1444,19 @@ module.exports = function (self) {
 				var varID = 'Pst'+preset+'RunT'
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + runtemp)
 				self.setVariableValues({ [varID]: runtemp })
-				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentPstSet')) {
-					self.setVariableValues({ CurrentPstSetRun: runtemp })
-				}
 
-				if (skip) return;
-				self.sendEmotimoAPICommand('G21 N1 P' + preset + ' T' + runtemp / 10 + ' A' + ramptemp / 10)
+				// self.pstModified = true
+
+				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentPstSet')) {
+					self.setVariableValues({ CurrentPstRun: runtemp })
+				}
 			}
 		},
 		setPresetRampTime: {
 			name: 'Set Preset Ramp Time',
 			options: [...PST_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setPresetRampTime')
+				self.log('info', 'Action Triggered: setPresetRampTime')
 				var skip = false
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
@@ -1293,8 +1464,8 @@ module.exports = function (self) {
 					var ramptemp = self.getVariableValue('Pst'+preset+'RampT')
 				} else {
 					var preset = self.getVariableValue('CurrentPstSet')
-					var runtemp = self.getVariableValue('CurrentPstSetRun')
-					var ramptemp = self.getVariableValue('CurrentPstSetRamp')
+					var runtemp = self.getVariableValue('CurrentPstRun')
+					var ramptemp = self.getVariableValue('CurrentPstRamp')
 				}
 
 				if (data.options.setopt === 'set') {
@@ -1309,10 +1480,8 @@ module.exports = function (self) {
 
 				if (ramptemp > 300) {
 					ramptemp = 300;
-					skip = true
 				} else if (ramptemp < 5) {
 					ramptemp = 5;
-					skip = true
 				}
 
 				self.log('debug', 'Preset ID: ' + preset + ' RunT: ' + runtemp + ' RampT: ' + ramptemp)
@@ -1321,12 +1490,11 @@ module.exports = function (self) {
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + ramptemp)
 				self.setVariableValues({ [varID]: ramptemp })
 
-				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentPstSet')) {
-					self.setVariableValues({ CurrentPstSetRamp: ramptemp })
-				}
+				// self.pstModified = true
 
-				if (skip) return;
-				self.sendEmotimoAPICommand('G21 N1 P' + preset + ' T' + runtemp / 10 + ' A' + ramptemp / 10)
+				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentPstSet')) {
+					self.setVariableValues({ CurrentPstRamp: ramptemp })
+				}
 			}
 		},
 
@@ -1355,74 +1523,41 @@ module.exports = function (self) {
 				}
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setLoopID')
-				var id_loop = self.getVariableValue('CurrentLpSet')
+				self.log('info', 'Action Triggered: setLoopID')
+				var preset = self.getVariableValue('CurrentLpSet')
 
 				if (data.options.direction === 'set') {
-					id_loop = data.options.gotoLoop
+					preset = data.options.gotoLoop
 				} else {
-					id_loop += data.options.direction
+					preset += data.options.direction
 				}
 
-				if (id_loop > 7) {
-					id_loop = 7;
-				} else if (id_loop < 0) {
-					id_loop = 0;
+				if (preset > 7) {
+					preset = 7;
+				} else if (preset < 0) {
+					preset = 0;
 				}
 
-				var exists = false
-				for (const item of variableList) {
-					if (item.variableId === `Lp${id_loop}RunT`) {
-						exists = true
-						break
-					}
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
 				}
 
-				if (!exists) {
-					self.log('debug', `Loop ${id_loop} does not exist yet. Adding now`)
+				var ramptemp = self.getVariableValue('Lp' + preset + 'RampT')
+				var runtemp = self.getVariableValue('Lp' + preset + 'RunT')
+				var lpApt = self.getVariableValue('Lp' + preset + 'APoint')
+				var lpBpt = self.getVariableValue('Lp' + preset + 'BPoint')
+				var dwellA = self.getVariableValue('Lp'+preset+'DwellA');
+				var dwellB = self.getVariableValue('Lp'+preset+'DwellB');
 
-					LOOP_ID.push({ id: id_loop, label: `Lp${id_loop}` })
-					let setLpsRaw = self.getVariableValue('SetLps')
-					let setlps = []
+				self.log('debug', `Loop ID: ${preset} A${lpApt} B${lpBpt} T${(Number(runtemp) / 10)} R${(Number(ramptemp) / 10)} C${dwellA} D${dwellB}`)
 
-					try {
-						setlps = JSON.parse(setLpsRaw) || []
-					} catch (e) {
-						setlps = []
-					}
-
-					// Only add if not already present
-					if (!setlps.includes(id_loop)) {
-						setlps.push(id_loop)
-						self.setVariableValues({ SetLps: JSON.stringify(setlps) })
-					}
-					self.updateActions()
-
-					variableList.push({ name: `Loop${id_loop}RunT`, variableId: `Lp${id_loop}RunT` })
-					variableList.push({ name: `Loop${id_loop}RampT`, variableId: `Lp${id_loop}RampT` })
-					variableList.push({ name: `Loop${id_loop}APoint`, variableId: `Lp${id_loop}APoint` })
-					variableList.push({ name: `Loop${id_loop}BPoint`, variableId: `Lp${id_loop}BPoint` })
-
-					self.setVariableDefinitions(variableList)
-
-					self.setVariableValues({ [`Lp${id_loop}RunT`]: 50 })
-					self.setVariableValues({ [`Lp${id_loop}RampT`]: 10 })
-					self.setVariableValues({ [`Lp${id_loop}APoint`]: 0 })
-					self.setVariableValues({ [`Lp${id_loop}BPoint`]: 0 })
-				}
-
-				var ramptemp = self.getVariableValue('Lp' + id_loop + 'RampT')
-				var runtemp = self.getVariableValue('Lp' + id_loop + 'RunT')
-				var lpApt = self.getVariableValue('Lp' + id_loop + 'APoint')
-				var lpBpt = self.getVariableValue('Lp' + id_loop + 'BPoint')
-
-				self.log('debug', 'Loop ID: ' + id_loop + ' A: ' + lpApt + ' B: ' + lpBpt + ' RunT: ' + runtemp + ' RampT: ' + ramptemp)
-
-				self.setVariableValues({ CurrentLpSet: id_loop })
+				self.setVariableValues({ CurrentLpSet: preset })
 				self.setVariableValues({ CurrentLpRun: runtemp })
 				self.setVariableValues({ CurrentLpRamp: ramptemp })
 				self.setVariableValues({ CurrentLpA: lpApt })
 				self.setVariableValues({ CurrentLpB: lpBpt })
+				self.setVariableValues({ CurrentLpDwellA: dwellA })
+				self.setVariableValues({ CurrentLpDwellB: dwellB })
 
 				self.checkFeedbacks("SetLoopSmart")
 			}
@@ -1459,17 +1594,20 @@ module.exports = function (self) {
 					]
 				},
 				{
-					type: 'number',
+					type: 'textinput',
+					id: 'pstid',
 					label: 'Preset ID',
-					id: 'psetid',
-					min: 0,
-					max: 127,
-					default: 0,
+					default: '0',
+					// min: 0,
+					// max: 127,
+					useVariables: { local: true },
+					regex: '/^(?:([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|\\$\\([^)]*\\))$/',
+					tooltip: 'Enter a number (0-127) or a variable',
 					isVisible: (options) => options.direction === 'id',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setLoopAPoint')
+				self.log('info', 'Action Triggered: setLoopAPoint')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
 					var pointTemp = self.getVariableValue('Lp'+preset+'APoint');
@@ -1479,7 +1617,12 @@ module.exports = function (self) {
 				}
 
 				if (data.options.direction === 'id') {
-					pointTemp = data.options.psetid
+					const s = (await self.parseVariablesInString(data.options.pstid)).trim()
+					var pointTemp = Number(s)
+					if (!Number.isFinite(pointTemp) || pointTemp < 0 || pointTemp > 127) {
+						self.log('warn', `Preset must be 0-127; got ${s}`)
+						return;
+					}
 				} else {
 					pointTemp += data.options.direction
 				}
@@ -1490,9 +1633,15 @@ module.exports = function (self) {
 					pointTemp = 0;
 				}
 
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
 				var varID = 'Lp'+preset+'APoint'
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + pointTemp)
 				self.setVariableValues({ [varID]: pointTemp })
+
+				// self.lpModified = true
 
 				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
 					self.setVariableValues({ CurrentLpA: pointTemp })
@@ -1530,17 +1679,20 @@ module.exports = function (self) {
 					]
 				},
 				{
-					type: 'number',
+					type: 'textinput',
+					id: 'pstid',
 					label: 'Preset ID',
-					id: 'psetid',
-					min: 0,
-					max: 127,
-					default: 0,
+					default: '0',
+					// min: 0,
+					// max: 127,
+					useVariables: { local: true },
+					regex: '/^(?:([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])|\\$\\([^)]*\\))$/',
+					tooltip: 'Enter a number (0-127) or a variable',
 					isVisible: (options) => options.direction === 'id',
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setLoopBPoint')
+				self.log('info', 'Action Triggered: setLoopBPoint')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
 					var pointTemp = self.getVariableValue('Lp'+preset+'BPoint');
@@ -1550,7 +1702,12 @@ module.exports = function (self) {
 				}
 
 				if (data.options.direction === 'id') {
-					pointTemp = data.options.psetid
+					const s = (await self.parseVariablesInString(data.options.pstid)).trim()
+					var pointTemp = Number(s)
+					if (!Number.isFinite(pointTemp) || pointTemp < 0 || pointTemp > 127) {
+						self.log('warn', `Preset must be 0-127; got ${s}`)
+						return;
+					}
 				} else {
 					pointTemp += data.options.direction
 				}
@@ -1561,9 +1718,15 @@ module.exports = function (self) {
 					pointTemp = 0;
 				}
 
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
 				var varID = 'Lp'+preset+'BPoint'
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + pointTemp)
 				self.setVariableValues({ [varID]: pointTemp })
+
+				// self.lpModified = true
 
 				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
 					self.setVariableValues({ CurrentLpB: pointTemp })
@@ -1575,7 +1738,7 @@ module.exports = function (self) {
 			name: 'Set Loop Run Time',
 			options: [...LP_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setLoopRunTime')
+				self.log('info', 'Action Triggered: setLoopRunTime')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
 					var runtemp = self.getVariableValue('Lp'+preset+'RunT')
@@ -1609,9 +1772,15 @@ module.exports = function (self) {
 				if (runtemp > 600) { runtemp = 600 }
 				else if (runtemp < 10 && runtemp > 0) { runtemp = 0 }
 
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
 				var varID = 'Lp'+preset+'RunT'
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + runtemp)
 				self.setVariableValues({ [varID]: runtemp })
+
+				self.lpModified = true
 
 				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
 					self.setVariableValues({ CurrentLpRun: runtemp })
@@ -1622,7 +1791,7 @@ module.exports = function (self) {
 			name: 'Set Loop Ramp Time',
 			options: [...LP_OPTIONS],
 			callback: async (data) => {
-				self.log('warn', 'Action: setLoopRampTime')
+				self.log('info', 'Action Triggered: setLoopRampTime')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
 					var ramptemp = self.getVariableValue('Lp'+preset+'RampT')
@@ -1656,9 +1825,15 @@ module.exports = function (self) {
 				if (ramptemp > 600) { ramptemp = 600 }
 				else if (ramptemp < 10 && ramptemp > 0) { ramptemp = 0 }
 
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
 				var varID = 'Lp'+preset+'RampT'
 				self.log('debug', 'Variable ID: ' + varID + ' to ' + ramptemp)
 				self.setVariableValues({ [varID]: ramptemp })
+
+				// self.lpModified = true
 
 				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
 					self.setVariableValues({ CurrentLpRamp: ramptemp })
@@ -1666,7 +1841,98 @@ module.exports = function (self) {
 			}
 		},
 
-		saveLp: {
+		setLoopDwellTimeA: {
+			name: 'Set Loop Dwell Time A Point',
+			options: [...DWELL_OPTIONS],
+			callback: async (data) => {
+				self.log('info', 'Action Triggered: setLoopDwellTimeA')
+				if (data.options.settype === 'id') { // Not Smart type
+					var preset = data.options.id
+					var dwell = self.getVariableValue('Lp'+preset+'DwellA')
+				} else {
+					var preset = self.getVariableValue('CurrentLpSet')
+					var dwell = self.getVariableValue('CurrentLpDwellA')
+				}
+
+				if (data.options.setopt === 'set') {
+					dwell = data.options.setvalue
+				} else if (data.options.setopt === 'up') {
+					// if current dwell is 0, if they increase by 5 itll still be set to 0
+					// since 5 < 10, so if thats the case then set it to 10, else default behavior
+					dwell += data.options.ammount;
+				} else if (data.options.setopt === 'down') {
+					// if dwell is 10 and they decrease, set it to 0, else default behavior
+					dwell -= data.options.ammount
+				} else if (data.options.setopt === 'reset') {
+					dwell = 500
+				}
+
+				// basic limiting
+				if (dwell > 60000) { dwell = 60000 }
+				else if (dwell < 300) { dwell = 300 }
+
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
+				var varID = 'Lp'+preset+'DwellA'
+				self.log('debug', 'Variable ID: ' + varID + ' to ' + dwell)
+				self.setVariableValues({ [varID]: dwell })
+
+				// self.lpModified = true
+
+				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
+					self.setVariableValues({ CurrentLpDwellA: dwell })
+				}
+			}
+		},
+		setLoopDwellTimeB: {
+			name: 'Set Loop Dwell Time B Point',
+			options: [...DWELL_OPTIONS],
+			callback: async (data) => {
+				self.log('info', 'Action Triggered: setLoopDwellTimeB')
+				if (data.options.settype === 'id') { // Not Smart type
+					var preset = data.options.id
+					var dwell = self.getVariableValue('Lp'+preset+'DwellB')
+				} else {
+					var preset = self.getVariableValue('CurrentLpSet')
+					var dwell = self.getVariableValue('CurrentLpDwellB')
+				}
+
+				if (data.options.setopt === 'set') {
+					dwell = data.options.setvalue
+				} else if (data.options.setopt === 'up') {
+					// if current dwell is 0, if they increase by 5 itll still be set to 0
+					// since 5 < 10, so if thats the case then set it to 10, else default behavior
+					dwell += data.options.ammount;
+				} else if (data.options.setopt === 'down') {
+					// if dwell is 10 and they decrease, set it to 0, else default behavior
+					dwell -= data.options.ammount
+				} else if (data.options.setopt === 'reset') {
+					dwell = 500
+				}
+
+				// basic limiting
+				if (dwell > 60000) { dwell = 60000 }
+				else if (dwell < 300) { dwell = 300 }
+
+				if (!variableList.some(i => i.variableId === `Lp${preset}RunT`)) { // if it doesnt exist
+					makeNewLoop(self, preset)
+				}
+
+				var varID = 'Lp'+preset+'DwellB'
+				self.log('debug', 'Variable ID: ' + varID + ' to ' + dwell)
+				self.setVariableValues({ [varID]: dwell })
+
+				// self.lpModified = true
+
+				if (data.options.settype === 'smart' || preset === self.getVariableValue('CurrentLpSet')) {
+					self.setVariableValues({ CurrentLpDwellB: dwell })
+				}
+			}
+		},
+
+		saveLp: { // Sends loop settings to the emotimo. This isnt necessary since it sends the settings anyways when a loop is recalled. This is just a sanity check action.
 			name: 'Save Loop',
 			options: [
 				{
@@ -1693,21 +1959,21 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: saveLp')
+				self.log('info', 'Action Triggered: saveLp')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
-					var runtemp = self.getVariableValue('Lp'+preset+'RunT');
-					var ramptemp = self.getVariableValue('Lp'+preset+'RampT');
-					var lpAPt = self.getVariableValue('Lp'+preset+'APoint');
-					var lpBPt = self.getVariableValue('Lp'+preset+'BPoint');
 				} else {
-					var preset = self.getVariableValue('CurrentLpSet')
-					var ramptemp = self.getVariableValue('CurrentLpRamp')
-					var runtemp = self.getVariableValue('CurrentLpRun')
-					var lpAPt = self.getVariableValue('CurrentLpA')
-					var lpBPt = self.getVariableValue('CurrentLpB')
+					var preset = self.getVariableValue('CurrentLpSet');
 				}
-				self.sendEmotimoAPICommand('G25 L' + preset + ' A' + lpAPt + ' B' + lpBPt + ' T' + runtemp / 10 + ' R' + ramptemp / 10 + ' C500 D500')
+				var runtemp = self.getVariableValue('Lp'+preset+'RunT');
+				var ramptemp = self.getVariableValue('Lp'+preset+'RampT');
+				var lpAPt = self.getVariableValue('Lp'+preset+'APoint');
+				var lpBPt = self.getVariableValue('Lp'+preset+'BPoint');
+				var dwellA = self.getVariableValue('Lp'+preset+'DwellA');
+				var dwellB = self.getVariableValue('Lp'+preset+'DwellB');
+
+				self.sendEmotimoAPICommand(`G25 L${preset} A${lpAPt} B${lpBPt} T${(Number(runtemp) / 10)} R${(Number(ramptemp) / 10)} C${dwellA} D${dwellB}`);
+				// self.lpModified = false
 			},
 		},
 		recallLoop: {
@@ -1732,35 +1998,58 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: recallLoop')
+				self.log('info', 'Action Triggered: recallLoop')
 				if (data.options.settype === 'id') { // Not Smart type
 					var preset = data.options.id
-					var runtemp = self.getVariableValue('Lp'+preset+'RunT');
-					var ramptemp = self.getVariableValue('Lp'+preset+'RampT');
-					var tempA = self.getVariableValue('Lp'+preset+'APoint');
-					var tempB = self.getVariableValue('Lp'+preset+'BPoint');
 				} else {
-					var preset = self.getVariableValue('CurrentLpSet')
-					var ramptemp = self.getVariableValue('CurrentLpRamp')
-					var runtemp = self.getVariableValue('CurrentLpRun')
-					var tempA = self.getVariableValue('CurrentLpA')
-					var tempB = self.getVariableValue('CurrentLpB')
+					var preset = self.getVariableValue('CurrentLpSet');
 				}
+				var runtemp = self.getVariableValue('Lp'+preset+'RunT');
+				var ramptemp = self.getVariableValue('Lp'+preset+'RampT');
+				var lpAPt = self.getVariableValue('Lp'+preset+'APoint');
+				var lpBPt = self.getVariableValue('Lp'+preset+'BPoint');
+				var dwellA = self.getVariableValue('Lp'+preset+'DwellA');
+				var dwellB = self.getVariableValue('Lp'+preset+'DwellB');
 
 				var loopActive = self.getVariableValue('LpActive')
 
-				self.log('debug', 'Active Loop: ' + loopActive)
-				if (loopActive == -1) {
-					self.setVariableValues({ LpActive: preset })
-					self.setVariableValues({ LastPstID: -1})
-					self.checkFeedbacks("LoopStatus")
+				// self.log('debug', 'Active Loop: ' + loopActive)
+				if (loopActive == -1) { // no loop active, to start loop
+					if (!LOOP_ID.some(p => p.id === preset)) {
+						self.log('warn', 'Loop ' + preset + ' is not configured yet')
+						return;
+					}
 
-					self.sendEmotimoAPICommand('G25 L' + preset + ' A' + tempA + ' B' + tempB + ' T' + runtemp / 10 + ' R' + ramptemp / 10 + ' C500 D500')
-					setTimeout(() => self.sendEmotimoAPICommand('G24 L' + preset + ' N0'), 100);
-				} else {
-					self.setVariableValues({ LpActive: -1 })
-					self.checkFeedbacks("LoopStatus")
-					self.sendEmotimoAPICommand('G24')
+					// let setLpsRaw = self.getVariableValue('SetLps')
+					// let setlps = []
+
+					// try { // convert the '[]' to []
+					// 	setlps = JSON.parse(setLpsRaw) || []
+					// } catch (e) {
+					// 	setlps = []
+					// }
+
+					// if (!setlps.includes(preset) || self.lpModified) { // if its not saved or its been modified, then send command
+						self.sendEmotimoAPICommand(`G25 L${preset} A${lpAPt} B${lpBPt} T${(Number(runtemp) / 10)} R${(Number(ramptemp) / 10)} C${dwellA} D${dwellB}`);
+						// self.lpModified = false
+					// }
+					const generation = self.motionGeneration;
+					const sessionSocket = self.socket;
+
+					setTimeout(() => {
+						if (
+							self._destroyed ||
+							self.motionGeneration !== generation ||
+							self.socket !== sessionSocket ||
+							!sessionSocket?.isConnected
+						) {
+							return;
+						}
+
+						self.sendEmotimoAPICommand(`G24 L${preset}`);
+					}, 100);
+				} else { // loop active, to stop it
+					self.stopLoop();
 				}
 			}
 		},
@@ -1802,7 +2091,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: gotoCoords')
+				self.log('info', 'Action Triggered: gotoCoords')
 				const resolvedCoordsValue = await self.parseVariablesInString(data.options.coords)
 				const resolvedRunValue = await self.parseVariablesInString(data.options.runtime)
 				const resolvedRampValue = await self.parseVariablesInString(data.options.ramptime)
@@ -1828,7 +2117,7 @@ module.exports = function (self) {
 					type: 'number',
 					label: 'Preset ID',
 					default: 0,
-					min: 0, 
+					min: 0,
 					max: 127,
 					isVisible: (options) => options.smart === 1,
 				},
@@ -1881,7 +2170,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: savePstCoords')
+				self.log('info', 'Action Triggered: savePstCoords')
 				if (data.options.smart == 0) {
 					var preset = self.getVariableValue('CurrentPstSet')
 				} else {
@@ -1894,30 +2183,9 @@ module.exports = function (self) {
 				var resolvedTiltValue = await self.parseVariablesInString(data.options.tCoords)
 				var resolvedSlideValue = await self.parseVariablesInString(data.options.sCoords)
 				var resolvedZoomValue = await self.parseVariablesInString(data.options.zCoords)
-				
-				// find if the variables/preset already exists
-				var exists = false
-				for (const item of variableList) {
-					if (item.variableId === `Pst${preset}Stat`) {
-						exists = true
-						break
-					}
-				}
-				if (!exists) {
-					self.log('debug', `Preset ${preset} does not exist yet. Adding now`)
 
-					PRESET_ID.push({ id: preset, label: `Pst${preset}` })
-					self.updateActions()
-
-					variableList.push({ name: `Preset${preset}RunT`, variableId: `Pst${preset}RunT` })
-					variableList.push({ name: `Preset${preset}RampT`, variableId: `Pst${preset}RampT` })
-					variableList.push({ name: `Preset${preset}Status`, variableId: `Pst${preset}Stat` })
-					variableList.push({ name: `Preset${preset}PanPos`, variableId: `Pst${preset}PanPos` })
-					variableList.push({ name: `Preset${preset}TiltPos`, variableId: `Pst${preset}TiltPos` })
-					variableList.push({ name: `Preset${preset}M3Pos`, variableId: `Pst${preset}M3Pos` })
-					variableList.push({ name: `Preset${preset}M4Pos`, variableId: `Pst${preset}M4Pos` })
-
-					self.setVariableDefinitions(variableList)
+				if (!variableList.some(item => item.variableId === `Pst${preset}Stat`)) {
+					makeNewPreset(self, preset);
 				}
 
 				// G21 needs all axis to have a value in order to store a custom location
@@ -1926,7 +2194,7 @@ module.exports = function (self) {
 
 				// Pan
 				if (!resolvedPanValue) { // if blank, get the current position instead
-					resolvedPanValue = self.getVariableValue('MPos')
+					resolvedPanValue = self.getVariableValue('PPos')
 				}
 				cmd += ' X' + resolvedPanValue
 				if (preset === self.getVariableValue('CurrentPstSet')) {
@@ -1936,7 +2204,7 @@ module.exports = function (self) {
 				}
 				// Tilt
 				if (!resolvedTiltValue) { // if blank, get the current position instead
-					resolvedTiltValue = self.getVariableValue('MPos')
+					resolvedTiltValue = self.getVariableValue('TPos')
 				}
 				cmd += ' Y' + resolvedTiltValue
 				if (preset === self.getVariableValue('CurrentPstSet')) {
@@ -1946,7 +2214,7 @@ module.exports = function (self) {
 				}
 				// Slide
 				if (!resolvedSlideValue) { // if blank, get the current position instead
-					resolvedSlideValue = self.getVariableValue('MPos')
+					resolvedSlideValue = self.getVariableValue('M3Pos')
 				}
 				cmd += ' Z' + resolvedSlideValue
 				if (preset === self.getVariableValue('CurrentPstSet')) {
@@ -1956,7 +2224,7 @@ module.exports = function (self) {
 				}
 				//Zoom
 				if (!resolvedZoomValue) { // if blank, get the current position instead
-					resolvedZoomValue = self.getVariableValue('MPos')
+					resolvedZoomValue = self.getVariableValue('M4Pos')
 				}
 				cmd += ' W' + resolvedZoomValue
 				if (preset === self.getVariableValue('CurrentPstSet')) {
@@ -1970,7 +2238,7 @@ module.exports = function (self) {
 				}
 				cmd2 += ' T' + resolvedRunValue / 10
 				if (preset === self.getVariableValue('CurrentPstSet')) {
-					self.setVariableValues({ CurrentPstSetRun: resolvedRunValue })
+					self.setVariableValues({ CurrentPstRun: resolvedRunValue })
 				} else {
 					self.setVariableValues({ [`Pst${preset}RunT`]: resolvedRunValue })
 				}
@@ -1980,7 +2248,7 @@ module.exports = function (self) {
 				}
 				cmd2 += ' A' + resolvedRampValue / 10
 				if (preset === self.getVariableValue('CurrentPstSet')) {
-					self.setVariableValues({ CurrentPstSetRun: resolvedRampValue })
+					self.setVariableValues({ CurrentPstRamp: resolvedRampValue })
 				} else {
 					self.setVariableValues({ [`Pst${preset}RampT`]: resolvedRampValue })
 				}
@@ -2031,7 +2299,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: setMotorPosition')
+				self.log('info', 'Action Triggered: setMotorPosition')
 				const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 				// If a variable gets inputted, get that value, otherwise it takes the inputted value
 				var resolvedPanValue = await self.parseVariablesInString(data.options.pCoords)
@@ -2056,15 +2324,15 @@ module.exports = function (self) {
 				}
 				// Slide
 				if (resolvedSlideValue) { // if not blank, do things
-					self.log('debug', `Setting motor M3-Slide to position ${resolvedSlideValue}`)
-					self.setVariableValues({ 'SPos': resolvedSlideValue })
+					self.log('debug', `Setting motor M3 to position ${resolvedSlideValue}`)
+					self.setVariableValues({ 'M3Pos': resolvedSlideValue })
 					self.sendEmotimoAPICommand(`G200 M3 P${resolvedSlideValue}`)
 					await wait(200) // waits 200ms before continuing
 				}
 				//Zoom
 				if (resolvedZoomValue) { // if not blank, do things
-					self.log('debug', `Setting motor M4-Zoom to position ${resolvedZoomValue}`)
-					self.setVariableValues({ 'MPos': resolvedZoomValue })
+					self.log('debug', `Setting motor M4 to position ${resolvedZoomValue}`)
+					self.setVariableValues({ 'M4Pos': resolvedZoomValue })
 					self.sendEmotimoAPICommand(`G200 M4 P${resolvedZoomValue}`)
 					await wait(200) // waits 200ms before continuing
 				}
@@ -2082,7 +2350,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: virtualInput')
+				self.log('info', 'Action Triggered: virtualInput')
 				self.sendEmotimoAPICommand('G600 C' + data.options.vbutton)
 			},
 		},
@@ -2106,7 +2374,7 @@ module.exports = function (self) {
 				},
 			],
 			callback: async (data) => {
-				self.log('warn', 'Action: send CMD')
+				self.log('info', 'Action Triggered: send CMD')
 				const cmd = unescape(await self.parseVariablesInString(data.options.id_send))
 
 				if (cmd != '') {
